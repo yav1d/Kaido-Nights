@@ -1,6 +1,7 @@
 # Kaido Nights
 
-3D highway racing game. Open `kaido-nights.html` in Chrome or Edge to play.
+3D highway racing game. [Play it in your browser](https://yav1d.github.io/Kaido-Nights/), or download
+`kaido-nights.html` and open it in Chrome or Edge.
 
 ## Where things are
 
@@ -19,6 +20,7 @@
 | Small shared helpers | `src/engine/util.js` |
 | Driving, rivals, traffic, horn reactions, cameras, Garage, keys | `src/main.js` |
 | Menus and their styling | `src/index.html` |
+| Web start page | `index.html` |
 
 Useful words to search in `src/main.js`: `function drive`, `function ai`, `function honk`,
 `function answer`, `function paddle`, `function camera`, `function cluster`, `function dash`,
