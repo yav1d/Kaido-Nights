@@ -1,30 +1,10 @@
 // Cockpit builder: trim materials, dashboards, steering wheels and the driver's helmet.
 import * as THREE from 'three';
-import { lerp, canvas, rng, fbm } from '../engine/util.js';
+import { lerp, canvas, rng } from '../engine/util.js';
 import { castY } from './shell.js';
 const V3 = THREE.Vector3,
   S = (o) => new THREE.MeshStandardMaterial(o),
   P = (o) => new THREE.MeshPhysicalMaterial(o);
-export const STYLE = {
-  raijin: 'classic',
-  sylph: 'classic',
-  zephyr: 'classic',
-  tengu: 'classic',
-  akuma: 'modern',
-  vortex: 'modern',
-  falke: 'modern',
-  norra: 'future',
-  fulmine: 'future',
-  zefiro: 'luxe',
-  kagero: 'future',
-  varg: 'classic',
-  hayate: 'classic',
-  kestrel: 'modern',
-  bison: 'modern',
-  shiro: 'classic',
-  suiren: 'classic',
-  solene: 'modern',
-};
 // a: dash top, b: lower dash / seats / doors, s: thread, t: trim band, w: wheel stripe, l: ambient light (or none)
 const TRIM = {
   raijin: { a: '#222326', b: '#1f2023', s: '#b3191f', t: 'carbon', w: '#a3151b' },
@@ -38,13 +18,22 @@ const TRIM = {
   fulmine: { a: '#232427', b: '#c08a08', s: '#d19c14', t: 'carbon', w: 0, l: '#ffd070' },
   zefiro: { a: '#2c4d52', b: '#5f949b', s: '#a9c4c6', t: 'metal', w: '#15181a' },
   kagero: { a: '#1f2124', b: '#2b2e34', s: '#e8541a', t: 'carbon', w: '#e8541a', l: '#ff7a3c' },
+  varg: { a: '#232427', b: '#2c2e32', s: '#d2b44a', t: 'metal', w: 0 },
+  solene: { a: '#2a2523', b: '#a5713f', s: '#e0c49a', t: 'metal', w: 0, l: '#ffd9a0' },
   kestrel: { a: '#1e2024', b: '#25272b', s: '#e0a500', t: 'carbon', w: '#e0a500', l: '#ffd24d' },
   bison: { a: '#1f2125', b: '#2b2e33', s: '#c8141a', t: 'carbon', w: '#c8141a', l: '#4a8cff' },
   shiro: { a: '#1c1d20', b: '#9e141a', s: '#c81c22', t: 'plastic', w: '#c81c22' },
   hayate: { a: '#222428', b: '#2a2d33', s: '#b8202a', t: 'carbon', w: '#a3151b' },
   suiren: { a: '#202123', b: '#26272a', s: '#7a7d82', t: 'plastic', w: 0 },
-  varg: { a: '#232427', b: '#2c2e32', s: '#d2b44a', t: 'metal', w: 0 },
-  solene: { a: '#2a2523', b: '#a5713f', s: '#e0c49a', t: 'metal', w: 0, l: '#ffd9a0' },
+};
+// each category gets its own cabin: display style, wheel, console, vents, ambient light, cupholders
+const CAT_CFG = {
+  legend: { st: 'classic', wheel: 'round', console: 'jdm', vents: 'rect', led: false, cupholders: true },
+  coupe: { st: 'modern', wheel: 'flat', console: 'sport', vents: 'rect', led: true, cupholders: true },
+  super: { st: 'future', wheel: 'hex', console: 'bridge', vents: 'rect', led: true, cupholders: false },
+  hyper: { st: 'future', wheel: 'gt', console: 'spine', vents: 'slot', led: true, cupholders: false },
+  wagon: { st: 'modern', wheel: 'flat', console: 'tourer', vents: 'blade', led: true, cupholders: true },
+  open: { st: 'luxe', wheel: 'luxe', console: 'gated', vents: 'round', led: false, cupholders: false },
 };
 /* tiling height maps, sampled triplanar so every merged panel gets consistent grain */
 const GR = {};
@@ -298,10 +287,15 @@ function pad(out, h, edge = 0.35) {
 }
 
 export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
-  const st = STYLE[c.id] || 'modern',
+  const cfg = CAT_CFG[c.cat] || CAT_CFG.coupe,
+    st = cfg.st,
     fut = st === 'future',
     cla = st === 'classic',
     lux = st === 'luxe',
+    isHyper = c.cat === 'hyper',
+    isSuper = c.cat === 'super',
+    isCoupe = c.cat === 'coupe',
+    isWagon = c.cat === 'wagon',
     g = new THREE.Group(),
     b = new Bag(),
     w = W * 1.66,
@@ -310,8 +304,9 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     swZ = eye.z - 0.5,
     db = swZ - 0.15,
     dt = Math.min(cy, eye.y - 0.15),
-    band = K[K.t.t] || K.plastic,
-    bez = K.t.t === 'metal' ? K.metal : K.plastic;
+    dashTopMat = isHyper ? K.carbon : K.top,
+    band = isWagon && K.t.t === 'metal' ? K.wood : K[K.t.t] || K.plastic,
+    bez = lux || isWagon ? K.metal : K.plastic;
   const wrap = (x) => 0.1 * Math.abs(x / (w / 2)) ** 3,
     hump = (x) => (fut ? 0 : 0.024 * Math.exp(-(((x - dx) / 0.25) ** 4))),
     f = (x, t) => [hump(x) * Math.sin(Math.PI * Math.min(1, t * 1.1)), wrap(x)],
@@ -324,9 +319,9 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     }
     return p;
   };
-  // dash: suede top pad, leather roll, trim band, coloured lower panel, knee bolster
+  // dash: suede/carbon top pad, leather roll, trim band, coloured lower panel, knee bolster
   b.add(
-    K.top,
+    dashTopMat,
     sweep(
       [
         [cz + 0.02, cy - 0.03],
@@ -402,7 +397,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       flat,
     ),
   );
-  if (K.lum) b.add(K.lum, tube(line(dt - 0.1755, db - 0.012), 0.0011, 60, 5));
+  if (K.lum && cfg.led) b.add(K.lum, tube(line(dt - 0.1755, db - 0.012), 0.0011, 60, 5));
   // defroster slot and passenger airbag seam on the top pad
   {
     const z = lerp(cz, db, 0.34);
@@ -469,9 +464,32 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     for (let i = -2; i < 3; i++) b.add(K.plastic, rbox(s * 2 - 0.016, 0.003, 0.02, 0.0012, x, y + i * 0.0108, z - 0.002, 0.3));
     b.add(bez, rbox(0.007, 0.014, 0.012, 0.002, x + 0.02, y, z + 0.01));
   };
-  for (const x of fut ? [w / 2 - 0.1] : [-w / 2 + 0.13, w / 2 - 0.1]) vent(x);
-  if (!fut && !cla && !lux) vent(-0.52);
-  if (cla) vent(-0.22);
+  if (cfg.vents === 'blade') {
+    b.add(
+      K.dark,
+      sweep(
+        [
+          [db - 0.02, dt - 0.072],
+          [db - 0.02, dt - 0.106],
+        ],
+        w * 0.94,
+        flat,
+      ),
+    );
+    for (let i = -1; i <= 1; i++) b.add(K.metal, tube(line(dt - 0.089 + i * 0.009, db - 0.008, 0.93), 0.0018, 48, 5));
+  } else if (cfg.vents === 'slot') {
+    for (const s of [-1, 1]) {
+      const x = s * (w / 2 - 0.14),
+        z = db + wrap(x) + 0.014, // proud of the glass panel behind it
+        y = dt - 0.085;
+      b.add(K.carbon, rbox(0.14, 0.022, 0.02, 0.005, x, y, z));
+      b.add(K.dark, at(new THREE.BoxGeometry(0.12, 0.012, 0.01), x, y, z + 0.008));
+    }
+  } else {
+    for (const x of fut ? [w / 2 - 0.1] : [-w / 2 + 0.13, w / 2 - 0.1]) vent(x);
+    if (!fut && !cla && !lux && !isCoupe) vent(-0.52);
+    if (cla) vent(-0.22);
+  }
   if (lux)
     for (const s of [-1, 1]) {
       const x = -0.005 + s * 0.047,
@@ -589,80 +607,123 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   } else if (lux) {
     plane('aux', 0.27, 0.09, 0, dt - 0.045, db + 0.034, -0.12, 0, K.metal, 0.007);
     plane('nav', 0.17, 0.096, 0, dt - 0.27, db + 0.063, -0.24, 0, K.metal, 0.006);
+  } else if (isCoupe) {
+    // Track coupe: sleek wide center nav/map display angled toward driver
+    plane('nav', 0.3, 0.167, -0.06, gy, gz + 0.014, -0.14, 0.12, K.screen, 0.005);
+    plane('aux', 0.22, 0.073, -0.345, dt - 0.09, db + 0.026, -0.1, 0.05, K.screen, 0.004);
   } else if (!fut) {
-    plane('nav', 0.28, 0.157, 0, dt - 0.0, db + 0.04, -0.14, 0.1, K.screen, 0.006);
-    plane('aux', 0.26, 0.087, -0.3, dt - 0.09, db + 0.026, -0.1, 0.04, K.screen, 0.004);
+    // Wagon / Executive tourer: wide floating center route map screen
+    plane('nav', 0.31, 0.173, -0.065, dt - 0.01, db + 0.04, -0.14, 0.08, K.screen, 0.006);
+    plane('aux', 0.26, 0.087, -0.375, dt - 0.09, db + 0.026, -0.1, 0.04, K.screen, 0.004);
   }
-  // centre stack and sloping console
+  // centre stack and sloping console (category-driven)
   const ky = dt - 0.365,
     kz = db + 0.092;
-  b.add(K.low, rbox(0.3, 0.4, 0.06, 0.024, 0, dt - 0.36, db + 0.02, -0.24));
-  b.add(band, rbox(0.22, 0.36, 0.05, 0.014, 0, dt - 0.365, db + 0.033, -0.24));
-  for (const s of [-1, 1]) {
-    b.add(K.low, rbox(0.05, 0.12, 1.0, 0.022, s * 0.135, eye.y - 0.665, eye.z - 0.1, 0.06));
-    b.add(
-      K.st,
-      seam(
-        [
-          [s * 0.135, eye.y - 0.633, eye.z - 0.58],
-          [s * 0.135, eye.y - 0.604, eye.z - 0.1],
-          [s * 0.135, eye.y - 0.575, eye.z + 0.38],
-        ],
-        70,
-      ),
-    );
-    if (K.lum)
-      b.add(
-        K.lum,
-        tube(
-          [
-            [s * 0.1095, eye.y - 0.64, eye.z - 0.55],
-            [s * 0.1095, eye.y - 0.585, eye.z + 0.35],
-          ],
-          0.001,
-          20,
-          5,
-        ),
-      );
-  }
-  b.add(band, rbox(0.23, 0.1, 0.55, 0.014, 0, eye.y - 0.67, eye.z - 0.32, 0.06));
-  b.add(K.low, rbox(0.22, 0.12, 0.42, 0.035, 0, eye.y - 0.63, eye.z + 0.2, 0.04));
-  for (const z of [-0.13, -0.04]) {
-    b.add(
-      K.metal,
-      at(new THREE.TorusGeometry(0.036, 0.003, 8, 36), -0.05, eye.y - 0.605 + (z + 0.13) * 0.06, eye.z + z, Math.PI / 2),
-    );
-    b.add(K.dark, at(new THREE.CircleGeometry(0.035, 28), -0.05, eye.y - 0.607 + (z + 0.13) * 0.06, eye.z + z, -Math.PI / 2));
-  }
-  const knob = (x, y, z, r, m = K.metal) => {
-    b.add(m, at(new THREE.CylinderGeometry(r * 0.92, r, 0.022, 36), x, y, z, Math.PI / 2 - 0.24));
-    b.add(K.dark, at(new THREE.CylinderGeometry(r * 0.7, r * 0.7, 0.002, 30), x, y + 0.003, z + 0.0112, Math.PI / 2 - 0.24));
-  };
-  for (const s of [-1, 0, 1]) knob(s * 0.066, ky - (cla || lux ? 0 : 0.005), kz, lux ? 0.022 : 0.019);
-  for (let i = 0; i < 6; i++) {
-    b.add(K.plastic, rbox(0.026, 0.015, 0.012, 0.0045, -0.08 + i * 0.032, ky - 0.047, kz + 0.013, -0.24));
-    b.add(K.btn, at(new THREE.BoxGeometry(0.008, 0.0012, 0.0006), -0.08 + i * 0.032, ky - 0.047, kz + 0.0192, -0.24));
-  }
-  if (!cla)
-    for (let i = 0; i < 5; i++) {
-      b.add(lux ? K.metal : K.plastic, rbox(0.03, 0.016, 0.012, 0.005, -0.076 + i * 0.038, ky + 0.062, kz - 0.013, -0.24));
-      b.add(K.btn, at(new THREE.BoxGeometry(0.01, 0.0012, 0.0006), -0.076 + i * 0.038, ky + 0.062, kz - 0.0068, -0.24));
-    }
   const gx = 0.045,
     gyy = eye.y - 0.615,
     gzz = eye.z - 0.3;
-  if (c.eng.ev || c.eng.gears.length > 6) {
-    b.add(K.plastic, rbox(0.045, 0.05, 0.085, 0.016, gx, gyy + 0.015, gzz, 0.15));
-    b.add(K.metal, rbox(0.03, 0.006, 0.05, 0.0025, gx, gyy + 0.043, gzz, 0.15));
-    b.add(K.red, at(new THREE.CylinderGeometry(0.014, 0.015, 0.01, 26), gx - 0.085, gyy + 0.003, gzz + 0.0));
-    b.add(K.metal, at(new THREE.CylinderGeometry(0.026, 0.028, 0.014, 36), gx - 0.08, gyy + 0.004, gzz + 0.08));
+  if (cfg.console === 'spine' || cfg.console === 'bridge') {
+    // Super / Hyper: narrow floating carbon bridge + fighter-jet toggles / rotary dials + red start button
+    const bw = isHyper ? 0.13 : 0.18;
+    b.add(K.carbon, rbox(bw, 0.06, 0.85, 0.015, 0, eye.y - 0.56, eye.z - 0.22, 0.12));
+    b.add(K.dark, rbox(bw * 0.72, 0.18, 0.55, 0.01, 0, eye.y - 0.68, eye.z - 0.25, 0.12));
+    // stands a control on the sloping top of the bridge; `up` is how far its middle sits above it
+    const on = (geo, x, dz, up, tilt = 0) => {
+      const a = 0.12;
+      return at(geo, x, eye.y - 0.56 + (0.03 + up) * Math.cos(a) - dz * Math.sin(a), eye.z - 0.22 + dz * Math.cos(a), a + tilt);
+    };
+    if (isHyper)
+      // Hypercar: anodized rotary dials along the carbon spine
+      for (let i = 0; i < 3; i++) {
+        b.add(K.metal, on(new THREE.CylinderGeometry(0.02, 0.022, 0.016, 28), 0, -0.24 + i * 0.07, 0.007));
+        b.add(K.dark, on(new THREE.CylinderGeometry(0.014, 0.014, 0.004, 24), 0, -0.24 + i * 0.07, 0.016));
+      }
+    // Supercar: row of five anodized toggle switches
+    else
+      for (let i = -2; i <= 2; i++) {
+        b.add(K.dark, on(new THREE.CylinderGeometry(0.009, 0.009, 0.004, 16), i * 0.028, -0.2, 0.001));
+        b.add(K.metal, on(new THREE.CylinderGeometry(0.005, 0.0035, 0.026, 12), i * 0.028, -0.2, 0.013, 0.3));
+      }
+    // red engine start button
+    b.add(K.red, on(new THREE.CylinderGeometry(0.018, 0.019, 0.012, 28), 0, 0, 0.005));
+    b.add(K.metal, on(new THREE.TorusGeometry(0.021, 0.0024, 8, 32).rotateX(Math.PI / 2), 0, 0, 0.002));
   } else {
-    const bt = [];
-    for (let i = 0; i <= 6; i++) bt.push(new THREE.Vector2(lerp(0.055, 0.011, (i / 6) ** 0.6), (i / 6) * 0.085));
-    b.add(K.lea, at(new THREE.LatheGeometry(bt, 24), gx, gyy - 0.005, gzz));
-    b.add(K.metal, at(new THREE.CylinderGeometry(0.006, 0.007, 0.08, 12), gx, gyy + 0.1, gzz + 0.004, 0.1));
-    b.add(K.lea, at(new THREE.SphereGeometry(0.025, 24, 16).scale(1, 1.15, 1), gx, gyy + 0.15, gzz + 0.01));
-    b.add(K.metal, at(new THREE.CylinderGeometry(0.012, 0.012, 0.003, 24), gx, gyy + 0.178, gzz + 0.013, 0.1));
+    b.add(K.low, rbox(0.3, 0.4, 0.06, 0.024, 0, dt - 0.36, db + 0.02, -0.24));
+    b.add(band, rbox(0.22, 0.36, 0.05, 0.014, 0, dt - 0.365, db + 0.033, -0.24));
+    for (const s of [-1, 1]) {
+      b.add(K.low, rbox(0.05, 0.12, 1.0, 0.022, s * 0.135, eye.y - 0.665, eye.z - 0.1, 0.06));
+      b.add(
+        K.st,
+        seam(
+          [
+            [s * 0.135, eye.y - 0.5755, eye.z - 0.57],
+            [s * 0.135, eye.y - 0.6045, eye.z - 0.1],
+            [s * 0.135, eye.y - 0.6325, eye.z + 0.37],
+          ],
+          70,
+        ),
+      );
+      if (K.lum && cfg.led)
+        b.add(
+          K.lum,
+          tube(
+            [
+              [s * 0.1095, eye.y - 0.599, eye.z - 0.55],
+              [s * 0.1095, eye.y - 0.653, eye.z + 0.35],
+            ],
+            0.001,
+            20,
+            5,
+          ),
+        );
+    }
+    // the open cars' metal shift gate stands out against leather
+    b.add(cfg.console === 'gated' ? K.lea : band, rbox(0.23, 0.1, 0.55, 0.014, 0, eye.y - 0.67, eye.z - 0.32, 0.06));
+    b.add(K.low, rbox(isWagon ? 0.25 : 0.22, 0.13, 0.46, 0.038, 0, eye.y - 0.625, eye.z + 0.2, 0.04));
+    if (cfg.cupholders) {
+      for (const z of [-0.13, -0.04]) {
+        b.add(
+          K.metal,
+          at(new THREE.TorusGeometry(0.036, 0.003, 8, 36), -0.05, eye.y - 0.605 + (z + 0.13) * 0.06, eye.z + z, Math.PI / 2),
+        );
+        b.add(K.dark, at(new THREE.CircleGeometry(0.035, 28), -0.05, eye.y - 0.607 + (z + 0.13) * 0.06, eye.z + z, -Math.PI / 2));
+      }
+    }
+    const knob = (x, y, z, r, m = K.metal) => {
+      b.add(m, at(new THREE.CylinderGeometry(r * 0.92, r, 0.022, 36), x, y, z, Math.PI / 2 - 0.24));
+      b.add(K.dark, at(new THREE.CylinderGeometry(r * 0.7, r * 0.7, 0.002, 30), x, y + 0.003, z + 0.0112, Math.PI / 2 - 0.24));
+    };
+    for (const s of [-1, 0, 1]) knob(s * 0.066, ky - (cla || lux ? 0 : 0.005), kz, lux ? 0.022 : 0.019);
+    for (let i = 0; i < 6; i++) {
+      b.add(K.plastic, rbox(0.026, 0.015, 0.012, 0.0045, -0.08 + i * 0.032, ky - 0.047, kz + 0.013, -0.24));
+      b.add(K.btn, at(new THREE.BoxGeometry(0.008, 0.0012, 0.0006), -0.08 + i * 0.032, ky - 0.047, kz + 0.0192, -0.24));
+    }
+    if (!cla)
+      for (let i = 0; i < 5; i++) {
+        b.add(lux ? K.metal : K.plastic, rbox(0.03, 0.016, 0.012, 0.005, -0.076 + i * 0.038, ky + 0.062, kz - 0.013, -0.24));
+        b.add(K.btn, at(new THREE.BoxGeometry(0.01, 0.0012, 0.0006), -0.076 + i * 0.038, ky + 0.062, kz - 0.0068, -0.24));
+      }
+    if (cfg.console === 'gated') {
+      // Open-top GT: machined metal gated H-pattern plate + polished sphere knob
+      b.add(K.metal, rbox(0.095, 0.01, 0.11, 0.004, gx, gyy - 0.004, gzz, 0.06));
+      for (const sx of [-0.024, 0, 0.024])
+        b.add(K.dark, at(new THREE.BoxGeometry(0.006, 0.012, 0.075), gx + sx, gyy - 0.003, gzz, 0.06));
+      b.add(K.dark, at(new THREE.BoxGeometry(0.055, 0.012, 0.006), gx, gyy - 0.003, gzz, 0.06));
+      b.add(K.metal, at(new THREE.CylinderGeometry(0.0055, 0.0065, 0.11, 14), gx, gyy + 0.06, gzz + 0.004, 0.08));
+      b.add(K.metal, at(new THREE.SphereGeometry(0.024, 24, 16), gx, gyy + 0.125, gzz + 0.01));
+    } else if (c.eng.ev || c.eng.gears.length > 6) {
+      b.add(K.plastic, rbox(0.045, 0.05, 0.085, 0.016, gx, gyy + 0.015, gzz, 0.15));
+      b.add(K.metal, rbox(0.03, 0.006, 0.05, 0.0025, gx, gyy + 0.043, gzz, 0.15));
+      b.add(K.red, at(new THREE.CylinderGeometry(0.014, 0.015, 0.01, 26), gx - 0.085, gyy + 0.003, gzz + 0.0));
+      b.add(K.metal, at(new THREE.CylinderGeometry(0.026, 0.028, 0.014, 36), gx - 0.08, gyy + 0.004, gzz + 0.08));
+    } else {
+      const bt = [];
+      for (let i = 0; i <= 6; i++) bt.push(new THREE.Vector2(lerp(0.055, 0.011, (i / 6) ** 0.6), (i / 6) * 0.085));
+      b.add(K.lea, at(new THREE.LatheGeometry(bt, 24), gx, gyy - 0.005, gzz));
+      b.add(K.metal, at(new THREE.CylinderGeometry(0.006, 0.007, 0.08, 12), gx, gyy + 0.1, gzz + 0.004, 0.1));
+      b.add(K.lea, at(new THREE.SphereGeometry(0.025, 24, 16).scale(1, 1.15, 1), gx, gyy + 0.15, gzz + 0.01));
+      b.add(K.metal, at(new THREE.CylinderGeometry(0.012, 0.012, 0.003, 24), gx, gyy + 0.178, gzz + 0.013, 0.1));
+    }
   }
   // doors: leather upper, coloured insert, armrest, speaker, pull
   const hy = sh.belt(c.door[1]) - 0.05,
@@ -684,7 +745,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     b.add(K.perf, rbox(0.03, 0.13, 0.95, 0.014, X(0.004), hy - 0.19, eye.z - 0.02));
     b.add(band, rbox(0.012, 0.022, 1.0, 0.005, X(-0.004), hy - 0.126, eye.z - 0.1));
     b.add(K.low, sweepArm(X, s, hy, eye.z));
-    if (K.lum)
+    if (K.lum && cfg.led)
       b.add(
         K.lum,
         tube(
@@ -719,29 +780,61 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   // steering wheel
   const wheel = new THREE.Group(),
     q = new Bag(),
-    round = cla || lux;
+    round = cfg.wheel === 'round' || cfg.wheel === 'luxe';
   const O = round
     ? Array.from({ length: 16 }, (_, i) => {
         const a = Math.PI / 2 - (i / 16) * 6.2832;
         return [Math.cos(a) * 0.175, Math.sin(a) * 0.175];
       })
-    : [
-        [0, 0.163],
-        [0.075, 0.157],
-        [0.132, 0.118],
-        [0.17, 0.05],
-        [0.172, -0.012],
-        [0.152, -0.075],
-        [0.108, -0.124],
-        [0.05, -0.133],
-        [-0.05, -0.133],
-        [-0.108, -0.124],
-        [-0.152, -0.075],
-        [-0.172, -0.012],
-        [-0.17, 0.05],
-        [-0.132, 0.118],
-        [-0.075, 0.157],
-      ];
+    : cfg.wheel === 'gt'
+      ? [
+          [0, 0.118],
+          [0.085, 0.115],
+          [0.158, 0.095],
+          [0.178, 0.04],
+          [0.178, -0.04],
+          [0.155, -0.098],
+          [0.085, -0.118],
+          [-0.085, -0.118],
+          [-0.155, -0.098],
+          [-0.178, -0.04],
+          [-0.178, 0.04],
+          [-0.158, 0.095],
+          [-0.085, 0.115],
+        ]
+      : cfg.wheel === 'hex'
+        ? [
+            [0, 0.15],
+            [0.06, 0.148],
+            [0.135, 0.112],
+            [0.172, 0.04],
+            [0.172, -0.025],
+            [0.142, -0.095],
+            [0.065, -0.132],
+            [-0.065, -0.132],
+            [-0.142, -0.095],
+            [-0.172, -0.025],
+            [-0.172, 0.04],
+            [-0.135, 0.112],
+            [-0.06, 0.148],
+          ]
+        : [
+            [0, 0.163],
+            [0.075, 0.157],
+            [0.132, 0.118],
+            [0.17, 0.05],
+            [0.172, -0.012],
+            [0.152, -0.075],
+            [0.108, -0.124],
+            [0.05, -0.133],
+            [-0.05, -0.133],
+            [-0.108, -0.124],
+            [-0.152, -0.075],
+            [-0.172, -0.012],
+            [-0.17, 0.05],
+            [-0.132, 0.118],
+            [-0.075, 0.157],
+          ];
   const rc = curve(
       O.map((a) => [a[0], a[1], 0]),
       true,
@@ -757,6 +850,13 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   arc(0.37, 0.63, 0.0165, K.t.t === 'carbon' ? K.carbon : K.rimS, 40);
   arc(0.63, 0.87, 0.0178, grip, 40);
   if (K.t.w) arc(-0.011, 0.011, 0.0172, K.stripe, 6);
+  if (isSuper || isHyper) {
+    const leds = [0x22ee44, 0xffcc00, 0xff2211].map((color) => new THREE.MeshBasicMaterial({ color }));
+    for (let i = 0; i < 6; i++) {
+      const p = rc.getPointAt((lerp(-0.045, 0.045, i / 5) + 1) % 1);
+      q.add(leds[(c.lhd ? 5 - i : i) >> 1], at(new THREE.BoxGeometry(0.009, 0.004, 0.004), p.x, p.y, 0.018));
+    }
+  }
   for (const u of [0.13, 0.37, 0.63, 0.87]) {
     const p = rc.getPointAt(u),
       t = rc.getTangentAt(u),
@@ -853,7 +953,11 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     q.add(K.metal, rbox(0.03, 0.085, 0.004, 0.0018, s * 0.112, 0.045, -0.032, 0, 0, -s * 0.12));
     q.add(K.plastic, at(new THREE.CapsuleGeometry(0.0085, 0.09, 4, 12), s * 0.1, 0.005, -0.085, 0, 0, Math.PI / 2 + s * 0.12));
   }
-  if (!round) q.add(K.red, at(new THREE.CylinderGeometry(0.0105, 0.0115, 0.01, 26), 0.062, -0.037, 0.006, Math.PI / 2));
+  if (!round) {
+    q.add(K.red, at(new THREE.CylinderGeometry(0.0105, 0.0115, 0.01, 26), 0.062, -0.037, 0.006, Math.PI / 2));
+    if (isCoupe || isSuper || isHyper)
+      q.add(K.red, at(new THREE.CylinderGeometry(0.0105, 0.0115, 0.01, 26), -0.062, -0.037, 0.006, Math.PI / 2));
+  }
   q.add(K.plastic, at(new THREE.CylinderGeometry(0.04, 0.055, 0.17, 28), 0, 0, -0.1, Math.PI / 2));
   // gloved hands at quarter to three, race-suit sleeves
   for (const s of [-1, 1]) {
@@ -906,6 +1010,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
         16,
       ),
     );
+    q.add(K.suit, at(new THREE.SphereGeometry(0.038, 16, 12), x + s * 0.06, y - 0.25, 0.28));
   }
   q.meshes(wheel, false);
   const hold = new THREE.Group();

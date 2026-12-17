@@ -1626,7 +1626,8 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   b.add(
     K ? K.suit : M.interior,
     box(W * 1.7, 0.05, c.roofR - c.cowl, 0, eye.y - 0.86, (c.cowl + c.roofR) / 2 - L / 2),
-    rbox(0.2, 0.28, 1.0, 0.04, 0, eye.y - 0.72, eye.z - 0.15),
+    // with a detailed cabin the tunnel stays low, under the console's own parts
+    K ? rbox(0.2, 0.15, 1.0, 0.04, 0, eye.y - 0.785, eye.z - 0.15) : rbox(0.2, 0.28, 1.0, 0.04, 0, eye.y - 0.72, eye.z - 0.15),
     box(W * 1.5, 0.5, 0.04, 0, eye.y - 0.5, c.roofR - L / 2 - 0.05),
   );
   if (c.mass > 1300 && c.id !== 'vortex' && !c.open) b.add(M.steel, rollHoop(c, sh, eye));
