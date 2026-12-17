@@ -1,0 +1,15 @@
+{
+  "name": "kaido-nights",
+  "version": "1.0.0",
+  "description": "3D highway racing game",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.180.0"
+  },
+  "private": true
+}

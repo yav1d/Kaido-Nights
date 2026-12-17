@@ -1,0 +1,392 @@
+// Small surface-CAD kernel: one smooth lofted half-shell per car, carved into
+// paint / glass / lights / gaps by implicit functions, then mirrored.
+import * as THREE from 'three';
+import { rline, lerp, smooth, sdPoly } from '../engine/util.js';
+const S = 8; // x y z nx ny nz v d
+export function makeShell(c, res = 1) {
+  const top = rline(c.top),
+    belt = rline(c.belt),
+    xr = rline(c.xr),
+    wid = rline(c.wid),
+    bot = rline(c.bot),
+    L = c.L;
+  const nc = Math.max(4, (10 * res) | 0),
+    nf = Math.max(4, (14 * res) | 0),
+    nm = Math.max(res < 0.15 ? 18 : 24, (112 * res) | 0),
+    per = res < 0.15 ? 1 : res < 0.4 ? 3 : res < 0.8 ? 4 : 6;
+  const { rf, kf, rr, kr } = c.plan;
+  const ease = (d, r, k) => (d >= r ? 1 : 1 - k * (1 - Math.sqrt(Math.max(0, 1 - (1 - d / r) ** 2))));
+  const N = 11;
+  function section(d) {
+    const yB = bot(d),
+      yS = belt(d),
+      yT = Math.max(top(d), yS + 0.012),
+      W = wid(d);
+    const xR = Math.min(xr(d), W * 0.9),
+      cr = Math.min(0.035 + 0.02 * (c.crown || 1), (yT - yS) * 0.5),
+      yR = yT - cr,
+      H = yS - yB,
+      G = yR - yS,
+      w5 = W * (c.shoulder || 0.945);
+    const cabin = smooth(0.06, 0.25, G);
+    const p = [
+      [W * (c.tuck || 0.94), yB],
+      [W * 0.985, yB + 0.2 * H],
+      [W * 0.992, yB + 0.5 * H],
+      [W * 1.0, yB + 0.74 * H],
+      [W * 0.985, yB + 0.93 * H],
+      [w5, yS + 0.004],
+    ];
+    const sx = lerp(w5, xR, lerp(0.33, 0.16, cabin));
+    p.push([sx, yS + lerp(0.36 * G, 0.05 * G + 0.012, cabin)]);
+    p.push([lerp(w5, xR, lerp(0.7, 0.86, cabin)), yS + lerp(0.76, 0.84, cabin) * G]);
+    p.push([xR, yR], [xR * 0.72, yR + cr * 0.72], [xR * 0.35, yT], [0, yT]);
+    return p;
+  }
+  function ev(p, v) {
+    let k = Math.min(N - 2, Math.floor(v)),
+      t = v - k;
+    const a = k === 0 ? p[0] : [(p[k][0] + p[k + 1][0]) / 2, (p[k][1] + p[k + 1][1]) / 2],
+      b = p[k + 1];
+    const e = k === N - 2 ? p[N] : [(p[k + 1][0] + p[k + 2][0]) / 2, (p[k + 1][1] + p[k + 2][1]) / 2],
+      u = 1 - t;
+    const r = [u * u * a[0] + 2 * u * t * b[0] + t * t * e[0], u * u * a[1] + 2 * u * t * b[1] + t * t * e[1]],
+      h = c.sharp ?? 0.3;
+    if (!h) return r;
+    const q =
+      t < 0.5 ? [lerp(a[0], b[0], 2 * t), lerp(a[1], b[1], 2 * t)] : [lerp(b[0], e[0], 2 * t - 1), lerp(b[1], e[1], 2 * t - 1)];
+    return [lerp(r[0], q[0], h), lerp(r[1], q[1], h)];
+  }
+  const leanF = rline(c.leanF),
+    leanR = rline(c.leanR);
+  // surface features: blistered arches, a crisp waist crease with a scalloped door, and a raised bonnet
+  const Ra = c.wheelR + (c.archGap ?? 0.038),
+    VC = c.creaseV || 3.5,
+    fl = c.flare ?? 0.026,
+    sc = c.scallop ?? 0.03,
+    hb = c.hoodB ?? 0.016,
+    dm = (d) => smooth(c.fa + Ra + 0.02, c.fa + Ra + 0.5, d) * (1 - smooth(c.ra - Ra - 0.55, c.ra - Ra - 0.04, d));
+  function feature(d, v, x, y) {
+    if (v < 5.6) {
+      const k = 1 - smooth(4.5, 5.6, v);
+      let b = 0;
+      for (const a of [c.fa, c.ra]) b = Math.max(b, 1 - smooth(Ra - 0.02, Ra + 0.2, Math.hypot(d - a, (y - c.wheelR) * 0.9)));
+      x += fl * b * k;
+      const m = dm(d);
+      if (m > 0) {
+        const q = v < VC ? Math.pow(Math.max(0, (v - 0.9) / (VC - 0.9)), 1.5) : Math.max(0, 1 - (v - VC) / 0.375);
+        x -= sc * m * q;
+      }
+    } else if (v > 7.5 && d < c.cowl) {
+      y += hb * smooth(7.75, 8.15, v) * smooth(0.12, 0.45, d) * (1 - smooth(c.cowl - 0.22, c.cowl - 0.02, d));
+    }
+    return [x, y];
+  }
+  function point(d, v, s, sec) {
+    let [x, y] = ev(sec || section(d), v);
+    [x, y] = feature(d, v, x, y);
+    const e = d < L / 2 ? ease(d, rf, kf) : ease(L - d, rr, kr);
+    x *= e;
+    const et = d < L / 2 ? ease(d, 0.16, 0.12) : ease(L - d, 0.08, 0.06);
+    y = 0.45 + (y - 0.45) * (y > 0.45 ? et : 1);
+    const xw = c.hw * (d < L / 2 ? 1 - kf : 1 - kr);
+    x *= s;
+    let z = d;
+    const wf = 1 - smooth(0, 0.75, d),
+      wr = 1 - smooth(0, 0.6, L - d),
+      q = 1 - Math.min(1.6, (x / xw) ** 2);
+    z += wf * (-c.plan.bf * q + leanF(y)) + wr * (c.plan.br * q - leanR(y));
+    return [x, y, z - L / 2];
+  }
+  const rows = [];
+  for (let i = 0; i < nf; i++) rows.push([0, i / nf]);
+  for (let i = 0; i <= nc; i++) rows.push([rf * (1 - Math.cos(((i / nc) * Math.PI) / 2)), 1]);
+  for (let i = 1; i < nm; i++) rows.push([lerp(rf, L - rr, i / nm), 1]);
+  for (let i = nc; i >= 0; i--) rows.push([L - rr * (1 - Math.cos(((i / nc) * Math.PI) / 2)), 1]);
+  for (let i = nf - 1; i >= 0; i--) rows.push([L, i / nf]);
+  const nv = (N - 1) * per,
+    R = rows.length,
+    C = nv + 1,
+    P = new Float64Array(R * C * 3),
+    Nn = new Float64Array(R * C * 3);
+  rows.forEach(([d, s], i) => {
+    const sec = section(d);
+    for (let j = 0; j < C; j++) {
+      const p = point(d, j / per, s, sec);
+      P.set(p, (i * C + j) * 3);
+    }
+  });
+  const tri = (a, b, e) => {
+    a *= 3;
+    b *= 3;
+    e *= 3;
+    const ux = P[b] - P[a],
+      uy = P[b + 1] - P[a + 1],
+      uz = P[b + 2] - P[a + 2],
+      vx = P[e] - P[a],
+      vy = P[e + 1] - P[a + 1],
+      vz = P[e + 2] - P[a + 2];
+    const x = uy * vz - uz * vy,
+      y = uz * vx - ux * vz,
+      z = ux * vy - uy * vx;
+    for (const q of [a, b, e]) {
+      Nn[q] += x;
+      Nn[q + 1] += y;
+      Nn[q + 2] += z;
+    }
+  };
+  const T = [];
+  for (let i = 0; i < R - 1; i++)
+    for (let j = 0; j < nv; j++) {
+      const a = i * C + j,
+        b = a + 1,
+        e = a + C,
+        f = e + 1;
+      tri(a, b, f);
+      tri(a, f, e);
+      T.push(a, b, f, a, f, e);
+    }
+  for (let i = 0; i < R * C; i++) {
+    const j = i % C,
+      r = (i / C) | 0;
+    if (j === nv || rows[r][1] === 0) Nn[i * 3] = 0;
+    const l = Math.hypot(Nn[i * 3], Nn[i * 3 + 1], Nn[i * 3 + 2]) || 1;
+    Nn[i * 3] /= l;
+    Nn[i * 3 + 1] /= l;
+    Nn[i * 3 + 2] /= l;
+  }
+  const out = new Array(T.length * S);
+  let o = 0;
+  for (const i of T) {
+    const r = (i / C) | 0;
+    out[o++] = P[i * 3];
+    out[o++] = P[i * 3 + 1];
+    out[o++] = P[i * 3 + 2];
+    out[o++] = Nn[i * 3];
+    out[o++] = Nn[i * 3 + 1];
+    out[o++] = Nn[i * 3 + 2];
+    out[o++] = (i % C) / per;
+    out[o++] = rows[r][0];
+  }
+  // x on the body side at height y, station z
+  const sideX = (z, y) => {
+    const d = z + L / 2,
+      sec = section(d);
+    let a = point(d, 0, 1, sec);
+    if (y <= a[1]) return a[0];
+    for (let v = 0.1; v < 5.6; v += 0.1) {
+      const p = point(d, v, 1, sec);
+      if (p[1] >= y) return lerp(a[0], p[0], (y - a[1]) / Math.max(1e-6, p[1] - a[1]));
+      a = p;
+    }
+    return a[0];
+  };
+  return { tris: out, top, belt, wid, bot, xr, sideX, point, section };
+}
+// split triangle soup by f(x,y,z,v,d): returns [f<0, f>=0]. Triangles near the cut are
+// subdivided down to `fine` metres first, so thin lines and sharp corners stay crisp.
+export function split(t, f, fine = 9) {
+  const A = [],
+    B = [],
+    n = t.length,
+    ev = (p) => f(p[0], p[1], p[2], p[6], p[7]);
+  const put = (a, p, q, r) => {
+    for (const k of [p, q, r]) for (let i = 0; i < S; i++) a.push(k[i]);
+  };
+  const mid = (p, q) => {
+      const r = new Array(S);
+      for (let i = 0; i < S; i++) r[i] = (p[i] + q[i]) / 2;
+      return r;
+    },
+    len = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const go = (p, w) => {
+    const e = Math.max(len(p[0], p[1]), len(p[1], p[2]), len(p[2], p[0])),
+      lo = Math.min(w[0], w[1], w[2]),
+      hi = Math.max(w[0], w[1], w[2]),
+      mix = lo < 0 && hi >= 0;
+    if (e > fine && (mix || Math.min(Math.abs(lo), Math.abs(hi)) < e * 0.3)) {
+      const a = mid(p[0], p[1]),
+        b = mid(p[1], p[2]),
+        c = mid(p[2], p[0]),
+        wa = ev(a),
+        wb = ev(b),
+        wc = ev(c);
+      if (!mix && e <= fine * 2 && wa < 0 === lo < 0 && wb < 0 === lo < 0 && wc < 0 === lo < 0) {
+        put(lo < 0 ? A : B, ...p);
+        return;
+      }
+      go([p[0], a, c], [w[0], wa, wc]);
+      go([a, p[1], b], [wa, w[1], wb]);
+      go([c, b, p[2]], [wc, wb, w[2]]);
+      go([a, b, c], [wa, wb, wc]);
+      return;
+    }
+    if (!mix) {
+      put(lo < 0 ? A : B, ...p);
+      return;
+    }
+    const pa = [],
+      pb = [];
+    for (let k = 0; k < 3; k++) {
+      const m = (k + 1) % 3;
+      (w[k] < 0 ? pa : pb).push(p[k]);
+      if (w[k] < 0 !== w[m] < 0) {
+        const u = w[k] / (w[k] - w[m]),
+          r = p[k].map((e, h) => e + (p[m][h] - e) * u);
+        pa.push(r);
+        pb.push(r);
+      }
+    }
+    for (let i = 1; i < pa.length - 1; i++) put(A, pa[0], pa[i], pa[i + 1]);
+    for (let i = 1; i < pb.length - 1; i++) put(B, pb[0], pb[i], pb[i + 1]);
+  };
+  for (let o = 0; o < n; o += S * 3) {
+    const w = [0, 1, 2].map((k) => {
+        const q = o + k * S;
+        return f(t[q], t[q + 1], t[q + 2], t[q + 6], t[q + 7]);
+      }),
+      lo = Math.min(w[0], w[1], w[2]),
+      hi = Math.max(w[0], w[1], w[2]);
+    const far = lo >= 0 ? lo : hi < 0 ? -hi : 0;
+    if (far > (fine < 9 ? 0.02 : 0) || (fine >= 9 && (lo >= 0 || hi < 0))) {
+      const a = lo < 0 ? A : B;
+      for (let k = 0; k < S * 3; k++) a.push(t[o + k]);
+      continue;
+    }
+    go([t.slice(o, o + S), t.slice(o + S, o + 2 * S), t.slice(o + 2 * S, o + 3 * S)], w);
+  }
+  return [A, B];
+}
+export function toGeo(t, { mirror = true, off = 0 } = {}) {
+  const n = t.length / S,
+    m = mirror ? 2 : 1,
+    P = new Float32Array(n * 3 * m),
+    N = new Float32Array(n * 3 * m),
+    U = new Float32Array(n * 2 * m);
+  for (let i = 0; i < n; i++) {
+    const o = i * S,
+      nx = t[o + 3],
+      ny = t[o + 4],
+      nz = t[o + 5],
+      x = t[o] + nx * off,
+      y = t[o + 1] + ny * off,
+      z = t[o + 2] + nz * off,
+      // box-projected UVs; one axis per triangle, so the weave never smears where the surface turns
+      q = (i - (i % 3)) * S,
+      ax = Math.abs(t[q + 3] + t[q + S + 3] + t[q + 2 * S + 3]),
+      ay = Math.abs(t[q + 4] + t[q + S + 4] + t[q + 2 * S + 4]),
+      az = Math.abs(t[q + 5] + t[q + S + 5] + t[q + 2 * S + 5]),
+      up = ay > ax && ay > az,
+      u = up ? x : ax > az ? z : x,
+      w = up ? z : y,
+      side = !up && ax > az;
+    P.set([x, y, z], i * 3);
+    N.set([nx, ny, nz], i * 3);
+    U.set([u, w], i * 2);
+    if (mirror) {
+      const k = i % 3,
+        j = n + i - k + (k === 0 ? 0 : 3 - k);
+      P.set([-x, y, z], j * 3);
+      N.set([-nx, ny, nz], j * 3);
+      U.set([side ? u : -u, w], j * 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  return g;
+}
+// nearest surface hit along z from the front (dir=1) or the rear (dir=-1)
+export function castZ(t, x, y, dir) {
+  let best = null,
+    bz = 1e9;
+  x = Math.abs(x);
+  for (let o = 0; o < t.length; o += S * 3) {
+    const ax = t[o],
+      ay = t[o + 1],
+      bx = t[o + S],
+      by = t[o + S + 1],
+      cx = t[o + 2 * S],
+      cy = t[o + 2 * S + 1];
+    const D = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(D) < 1e-12) continue;
+    const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / D,
+      v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / D,
+      w = 1 - u - v;
+    if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+    const z = u * t[o + 2] + v * t[o + S + 2] + w * t[o + 2 * S + 2];
+    if (z * dir < bz) {
+      bz = z * dir;
+      const nn = (k) => u * t[o + k] + v * t[o + S + k] + w * t[o + 2 * S + k];
+      best = { z, n: [nn(3), nn(4), nn(5)] };
+    }
+  }
+  return best;
+}
+export { sdPoly };
+// side walls for a recessed opening: every outline edge of the patch is extruded inward by `depth`
+// `cuts` are the functions that carved it, so only true outline edges get a wall
+export function toWalls(t, depth, cuts) {
+  const key = (o) => `${Math.round(t[o] * 5e3)},${Math.round(t[o + 1] * 5e3)},${Math.round(t[o + 2] * 5e3)}`,
+    edges = new Map(),
+    P = [],
+    N = [];
+  for (let o = 0; o < t.length; o += S * 3)
+    for (let k = 0; k < 3; k++) {
+      const a = o + k * S,
+        b = o + ((k + 1) % 3) * S,
+        ka = key(a),
+        kb = key(b);
+      if (ka === kb) continue;
+      if (!edges.delete(kb + '|' + ka)) edges.set(ka + '|' + kb, [a, b]);
+    }
+  const on = (a, b) =>
+    cuts.some((f) =>
+      [0, 0.5, 1].every((k) => {
+        const q = (i) => lerp(t[a + i], t[b + i], k);
+        return Math.abs(f(q(0), q(1), q(2), q(6), q(7))) < 0.0016;
+      }),
+    );
+  for (const [a, b] of edges.values()) {
+    if (!on(a, b)) continue;
+    if (t[a] < 0.003 && t[b] < 0.003) continue; // the centre line is not an edge, the mirrored half continues there
+    const p = (o, d) => [t[o] - t[o + 3] * d, t[o + 1] - t[o + 4] * d, t[o + 2] - t[o + 5] * d],
+      A = p(a, 0),
+      B = p(b, 0),
+      C = p(b, depth),
+      D = p(a, depth),
+      u = new THREE.Vector3(B[0] - A[0], B[1] - A[1], B[2] - A[2]),
+      n = u.cross(new THREE.Vector3(D[0] - A[0], D[1] - A[1], D[2] - A[2])).normalize();
+    for (const m of [1, -1])
+      for (const q of m > 0 ? [A, B, C, A, C, D] : [A, C, B, A, D, C]) {
+        P.push(q[0] * m, q[1], q[2]);
+        N.push(n.x * m, n.y, n.z);
+      }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  return g;
+}
+// height of the bodywork straight above a point on the ground
+export function castY(t, x, z) {
+  let best = -1;
+  x = Math.abs(x);
+  for (let o = 0; o < t.length; o += S * 3) {
+    const ax = t[o],
+      az = t[o + 2],
+      bx = t[o + S],
+      bz = t[o + S + 2],
+      cx = t[o + 2 * S],
+      cz = t[o + 2 * S + 2],
+      D = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(D) < 1e-12) continue;
+    const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / D,
+      v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / D,
+      w = 1 - u - v;
+    if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+    best = Math.max(best, u * t[o + 1] + v * t[o + S + 1] + w * t[o + 2 * S + 1]);
+  }
+  return best;
+}

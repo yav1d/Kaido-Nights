@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Kaido Nights</title>
+    <meta
+      name="claude:search"
+      content="Kaido Nights is a 3D highway racing game played with the keyboard. Pick one of eighteen cars by category, from street legends to a hypercar, a turbo wagon and convertibles, edit its paint, wheels, wing, stance, number plate and tuning in the garage, switch lanes with A and D through traffic, and race five rivals or cruise for near misses. Third-person, cockpit and hood cameras; sunset bay highway, midnight Tokyo-style expressway and desert canyon."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Saira+Condensed:ital,wght@0,500;0,600;0,700;1,600;1,700&family=Saira:wght@400;500;600&display=swap"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html,
+      body {
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+        color: #f3f1ee;
+        font:
+          500 20px/1.4 Saira,
+          'Segoe UI',
+          sans-serif;
+        user-select: none;
+      }
+      #gl {
+        position: absolute;
+        display: block;
+      }
+      #stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1920px;
+        height: 1080px;
+        transform-origin: 0 0;
+        overflow: hidden;
+      }
+      #stage > section {
+        position: absolute;
+        inset: 0;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        text-align: left;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #fff;
+        outline-offset: 3px;
+      }
+      h1,
+      h2,
+      .num {
+        font-family: 'Saira Condensed', 'Arial Narrow', sans-serif;
+        font-weight: 700;
+        line-height: 1;
+      }
+      ul,
+      ol {
+        list-style: none;
+      }
+      /* menu */
+      #menu {
+        background:
+          linear-gradient(90deg, rgba(10, 7, 8, 0.78), rgba(10, 7, 8, 0) 34%, rgba(10, 7, 8, 0) 70%, rgba(10, 7, 8, 0.72)),
+          linear-gradient(0deg, rgba(10, 7, 8, 0.86), rgba(10, 7, 8, 0) 30%);
+      }
+      #brand {
+        position: absolute;
+        left: 72px;
+        top: 54px;
+        font:
+          italic 700 34px 'Saira Condensed',
+          sans-serif;
+      }
+      #info {
+        position: absolute;
+        left: 72px;
+        top: 170px;
+        width: 440px;
+      }
+      #cname {
+        font-size: 76px;
+        white-space: nowrap;
+        margin-bottom: 10px;
+      }
+      #ctag {
+        font-size: 21px;
+        color: #d9d2cc;
+        margin-bottom: 30px;
+      }
+      #stats li {
+        display: grid;
+        grid-template-columns: 108px 1fr 104px;
+        align-items: center;
+        gap: 14px;
+        height: 40px;
+      }
+      #stats i {
+        height: 6px;
+        background: rgba(255, 255, 255, 0.2);
+      }
+      #stats u {
+        display: block;
+        height: 100%;
+        background: #ff3b2f;
+      }
+      #stats b {
+        font-weight: 600;
+        text-align: right;
+      }
+      #stats span {
+        color: #d9d2cc;
+      }
+      #credit {
+        margin-top: 18px;
+        font-size: 16px;
+        color: #d9d2cc;
+      }
+      #garb {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        width: 100%;
+        margin-top: 30px;
+        padding: 16px 20px;
+        border-radius: 8px;
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      #garb:hover {
+        background: #fff;
+      }
+      #garb b {
+        font:
+          700 32px/1.1 'Saira Condensed',
+          sans-serif;
+      }
+      #garb span {
+        font-size: 17px;
+      }
+      #garb i {
+        grid-row: 1/3;
+        grid-column: 2;
+        font-style: normal;
+        font-weight: 600;
+      }
+      #pl label {
+        display: block;
+        font-size: 17px;
+        color: #d9d2cc;
+        margin-bottom: 6px;
+      }
+      #plt {
+        width: 100%;
+        height: 60px;
+        padding: 0 18px;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.55);
+        color: #fff;
+        font:
+          600 28px Saira,
+          sans-serif;
+        text-transform: uppercase;
+      }
+      #plt::placeholder {
+        text-transform: none;
+        font-weight: 400;
+        font-size: 19px;
+        color: #bdb5ae;
+      }
+      #plt:focus {
+        outline: 0;
+        border-color: #fff;
+      }
+      #pll {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin: 18px 0;
+      }
+      #pll button {
+        height: 100px;
+        border-radius: 8px;
+        background: rgba(12, 9, 10, 0.66);
+        display: grid;
+        grid-template-rows: 1fr auto;
+        justify-items: center;
+        align-items: center;
+        padding: 9px 8px 7px;
+        font-size: 16px;
+      }
+      #pll button:hover {
+        background: rgba(60, 44, 44, 0.8);
+      }
+      #pll .on {
+        box-shadow: 0 0 0 3px #fff;
+      }
+      #pll img {
+        max-width: 100%;
+        max-height: 52px;
+      }
+      #right {
+        position: absolute;
+        right: 72px;
+        top: 54px;
+        width: 400px;
+      }
+      #tracks button {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        width: 100%;
+        height: 118px;
+        padding: 14px 18px;
+        margin-bottom: 12px;
+        border-radius: 8px;
+        opacity: 0.72;
+      }
+      #tracks button:hover {
+        opacity: 0.9;
+      }
+      #tracks .on {
+        opacity: 1;
+        box-shadow: 0 0 0 3px #fff;
+      }
+      #tracks b {
+        font:
+          700 30px/1.1 'Saira Condensed',
+          sans-serif;
+      }
+      #tracks span {
+        font-size: 17px;
+      }
+      .sunset {
+        background: linear-gradient(0deg, #2d211f, #8a4a34 30%, #f09a54 52%, #c79a8a 75%, #55698f);
+      }
+      .midnight {
+        background:
+          radial-gradient(circle at 78% 60%, #f04a3c 0 3px, transparent 4px),
+          radial-gradient(circle at 84% 60%, #f04a3c 0 3px, transparent 4px),
+          linear-gradient(0deg, #1c120b, #4a2c12 24%, #0e1c38 40%, #081026);
+      }
+      .canyon {
+        background: linear-gradient(0deg, #4f3826, #a97f55 42%, #d8c3a2 54%, #6f9fcb);
+      }
+      #modes {
+        display: flex;
+        gap: 12px;
+        margin: 22px 0 12px;
+      }
+      #modes button {
+        flex: 1;
+        height: 54px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.45);
+        text-align: center;
+        font-weight: 600;
+      }
+      #modes .on {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      #best {
+        font-size: 17px;
+        color: #d9d2cc;
+        margin-bottom: 16px;
+      }
+      .cta {
+        display: block;
+        width: 100%;
+        height: 78px;
+        border-radius: 8px;
+        background: #e5231a;
+        font:
+          700 38px 'Saira Condensed',
+          sans-serif;
+        text-align: center;
+      }
+      .cta:hover {
+        background: #ff3b2f;
+      }
+      .opts {
+        display: grid;
+        gap: 6px;
+      }
+      .opts button {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 14px;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.42);
+        font-size: 18px;
+      }
+      .opts button:hover {
+        background: rgba(60, 40, 40, 0.7);
+      }
+      .opts span {
+        color: #d9d2cc;
+      }
+      .opts b {
+        font-weight: 600;
+        text-transform: capitalize;
+      }
+      #right .opts {
+        margin-top: 16px;
+      }
+      /* garage */
+      #menu.g #info,
+      #menu.g #right,
+      #menu.g #keys,
+      #menu.g #brand {
+        display: none;
+      }
+      #menu.g {
+        background: linear-gradient(90deg, rgba(10, 7, 8, 0.9) 34%, rgba(10, 7, 8, 0.55) 39%, rgba(10, 7, 8, 0) 48%);
+      }
+      #gar {
+        position: absolute;
+        left: 72px;
+        top: 54px;
+        bottom: 48px;
+        width: 620px;
+        display: flex;
+        flex-direction: column;
+      }
+      #gar header {
+        display: grid;
+        grid-template-columns: 1fr 130px;
+        gap: 4px 20px;
+        align-items: center;
+      }
+      #gar h1 {
+        font-size: 60px;
+      }
+      #gtag {
+        grid-column: 1/3;
+        font-size: 19px;
+        color: #d9d2cc;
+      }
+      #gdone {
+        height: 54px;
+      }
+      #tabs {
+        display: flex;
+        gap: 6px;
+        margin: 22px 0 20px;
+      }
+      #tabs button {
+        flex: 1;
+        height: 52px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.1);
+        text-align: center;
+        font-weight: 600;
+        font-size: 18px;
+      }
+      #tabs button:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      #tabs .on,
+      #tabs .on:hover {
+        background: #e5231a;
+      }
+      #gb,
+      #pl {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+        padding: 4px 8px 8px 4px;
+      }
+      #gar h3 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0 0 10px;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 20px;
+      }
+      .chips button {
+        height: 40px;
+        padding: 0 14px;
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.1);
+        font-size: 17px;
+        font-weight: 600;
+      }
+      .chips button:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .chips .on,
+      .chips .on:hover {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      .cars {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-bottom: 20px;
+      }
+      .cars button {
+        height: 74px;
+        padding: 10px 16px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.08);
+        display: grid;
+        grid-template-columns: 20px 1fr;
+        column-gap: 14px;
+        align-content: center;
+      }
+      .cars button:hover {
+        background: rgba(255, 255, 255, 0.17);
+      }
+      .cars button.on {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      .cars em {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        align-self: center;
+        border: 2px solid rgba(160, 160, 160, 0.5);
+      }
+      .cars b {
+        font:
+          700 25px/1.15 'Saira Condensed',
+          sans-serif;
+      }
+      .cars span {
+        grid-column: 2;
+        font-size: 16px;
+        opacity: 0.82;
+      }
+      .cars #addb {
+        display: block;
+        border: 2px dashed rgba(255, 255, 255, 0.4);
+      }
+      .cars #addb > * {
+        display: block;
+      }
+      .picks {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        margin-bottom: 26px;
+      }
+      .picks.two {
+        grid-template-columns: 1fr 1fr;
+        margin-top: 14px;
+      }
+      .picks button {
+        min-height: 58px;
+        padding: 8px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.1);
+        text-align: center;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .picks button:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .picks button.on {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      .picks small {
+        display: block;
+        font-size: 16px;
+        font-weight: 500;
+        opacity: 0.82;
+      }
+      .picks em {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        margin-right: 8px;
+        vertical-align: -1px;
+      }
+      .rims svg {
+        display: block;
+        width: 74px;
+        height: 74px;
+        margin: 2px auto 6px;
+      }
+      .dots {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin: 4px 0 28px;
+        align-items: center;
+      }
+      .dots button {
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.4);
+      }
+      .dots button.on {
+        box-shadow:
+          0 0 0 3px #0a0708,
+          0 0 0 6px #fff;
+      }
+      .own {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 50px;
+        padding: 0 16px 0 8px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.1);
+        font-size: 17px;
+        cursor: pointer;
+      }
+      .own:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .own input {
+        width: 40px;
+        height: 36px;
+        border: 0;
+        background: none;
+        cursor: pointer;
+      }
+      .tip {
+        font-size: 18px;
+        color: #d9d2cc;
+        margin-bottom: 22px;
+      }
+      #gar footer {
+        padding-top: 16px;
+        display: grid;
+        gap: 14px;
+      }
+      #gstats li {
+        display: grid;
+        grid-template-columns: 108px 1fr 104px;
+        align-items: center;
+        gap: 14px;
+        height: 31px;
+        font-size: 18px;
+      }
+      #gstats i {
+        height: 6px;
+        background: rgba(255, 255, 255, 0.2);
+      }
+      #gstats u {
+        display: block;
+        height: 100%;
+        background: #ff3b2f;
+        transition: width 0.2s;
+      }
+      #gstats b {
+        font-weight: 600;
+        text-align: right;
+      }
+      #gstats span {
+        color: #d9d2cc;
+      }
+      #keys {
+        position: absolute;
+        left: 78px;
+        bottom: 26px;
+        font-size: 17px;
+        color: #d9d2cc;
+      }
+      kbd {
+        font:
+          600 16px Saira,
+          sans-serif;
+        padding: 1px 8px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.18);
+        margin: 0 3px 0 14px;
+      }
+      kbd:first-child {
+        margin-left: 0;
+      }
+      /* hud */
+      #hud {
+        pointer-events: none;
+        transition: opacity 0.2s;
+      }
+      #hud.off {
+        opacity: 0;
+      }
+      #tach {
+        position: absolute;
+        right: 22px;
+        bottom: -26px;
+        transform-origin: 100% 95%;
+      }
+      #map {
+        position: absolute;
+        left: 34px;
+        top: 26px;
+      }
+      #mirror {
+        position: absolute;
+        left: 680px;
+        top: 20px;
+        width: 560px;
+        height: 146px;
+        border: 4px solid #08090a;
+        border-radius: 8px;
+      }
+      #rank {
+        position: absolute;
+        right: 56px;
+        top: 34px;
+        text-align: right;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+      }
+      #pos {
+        font:
+          italic 700 118px/0.95 'Saira Condensed',
+          sans-serif;
+      }
+      #pos small {
+        font-size: 50px;
+        opacity: 0.85;
+      }
+      #dist,
+      #time {
+        font:
+          600 30px/1.25 'Saira Condensed',
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      #mode {
+        font-size: 20px;
+      }
+      #toast {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 206px;
+        text-align: center;
+        font:
+          italic 700 46px 'Saira Condensed',
+          sans-serif;
+        text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
+        opacity: 0;
+      }
+      #toast b {
+        color: #ffd23b;
+        margin-left: 16px;
+        font-size: 58px;
+      }
+      #toast.go {
+        animation: t 1.5s;
+      }
+      @keyframes t {
+        0% {
+          opacity: 0;
+          transform: translateY(16px);
+        }
+        12%,
+        70% {
+          opacity: 1;
+          transform: none;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+      #big {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 320px;
+        text-align: center;
+        font:
+          italic 700 260px/1 'Saira Condensed',
+          sans-serif;
+        text-shadow: 0 6px 40px rgba(0, 0, 0, 0.6);
+        opacity: 0;
+      }
+      #big.go {
+        animation: b 1s;
+      }
+      @keyframes b {
+        0% {
+          opacity: 0;
+          transform: scale(1.5);
+        }
+        18%,
+        65% {
+          opacity: 1;
+          transform: none;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+      #corner {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 270px;
+        text-align: center;
+        font:
+          600 32px 'Saira Condensed',
+          sans-serif;
+        color: #ffd23b;
+        text-shadow: 0 1px 8px #000;
+        opacity: 0;
+        transition: opacity 0.15s;
+      }
+      #corner.show {
+        opacity: 1;
+      }
+      /* panels */
+      .panel {
+        background: rgba(8, 5, 6, 0.66);
+        display: grid;
+        place-items: center;
+      }
+      .panel > div {
+        width: 620px;
+      }
+      .panel h2 {
+        font-size: 78px;
+        margin-bottom: 26px;
+      }
+      .panel .row {
+        display: grid;
+        gap: 12px;
+        margin: 22px 0;
+      }
+      .ghost {
+        height: 60px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        text-align: center;
+        font-weight: 600;
+      }
+      .ghost:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      #results > div {
+        width: 900px;
+      }
+      #rl li {
+        display: grid;
+        grid-template-columns: 50px 1fr auto;
+        padding: 9px 16px;
+        font-size: 24px;
+      }
+      #rl li.me {
+        background: #e5231a;
+        border-radius: 6px;
+      }
+      #rl i {
+        font-style: normal;
+        font-variant-numeric: tabular-nums;
+      }
+      #rs {
+        display: flex;
+        justify-content: space-between;
+        margin: 26px 0;
+        padding: 0 16px;
+      }
+      #rs span {
+        display: block;
+        color: #d9d2cc;
+        font-size: 18px;
+      }
+      #rs b {
+        font:
+          700 38px 'Saira Condensed',
+          sans-serif;
+      }
+      #results .row {
+        grid-template-columns: 2fr 1fr;
+      }
+      #results .row > * {
+        height: 72px;
+      }
+      #add > div {
+        width: 820px;
+        background: #171213;
+        border-radius: 12px;
+        padding: 44px;
+      }
+      #add h2 {
+        font-size: 56px;
+      }
+      #add p,
+      #add li {
+        margin-bottom: 14px;
+        color: #e4ded9;
+      }
+      #add ol {
+        list-style: decimal;
+        padding-left: 26px;
+      }
+      #add a {
+        color: #ffb4a8;
+      }
+      #amsg {
+        min-height: 28px;
+        color: #ffd23b;
+      }
+      #load {
+        position: absolute;
+        inset: 0;
+        background: rgba(8, 5, 6, 0.55);
+        display: grid;
+        place-items: center;
+        font:
+          italic 700 60px 'Saira Condensed',
+          sans-serif;
+        z-index: 9;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #toast.go,
+        #big.go {
+          animation-timing-function: steps(1);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="gl"></canvas>
+    <div id="stage">
+      <section id="menu" hidden>
+        <div id="brand">Kaido Nights</div>
+        <div id="info">
+          <h1 id="cname"></h1>
+          <p id="ctag"></p>
+          <ul id="stats"></ul>
+          <button id="garb"><b>Garage</b><span>Choose a car and edit it</span><i id="garc"></i></button>
+          <p id="credit"></p>
+        </div>
+        <div id="gar" hidden>
+          <header>
+            <h1 id="gname"></h1>
+            <button class="ghost" id="gdone">Done</button>
+            <p id="gtag"></p>
+          </header>
+          <div id="tabs" role="tablist"></div>
+          <div id="gb"></div>
+          <div id="pl" hidden>
+            <label for="plt">Your text</label
+            ><input id="plt" maxlength="9" autocomplete="off" spellcheck="false" placeholder="Leave empty for a sample" />
+            <div id="pll"></div>
+          </div>
+          <footer>
+            <button class="ghost" id="greset">Back to stock</button>
+            <ul id="gstats"></ul>
+          </footer>
+        </div>
+        <div id="right">
+          <div id="tracks"></div>
+          <div id="modes"><button data-m="race">Race</button><button data-m="cruise">Cruise</button></div>
+          <p id="best"></p>
+          <button class="cta" id="go">Start</button>
+          <div class="opts"></div>
+        </div>
+        <p id="keys">
+          <kbd>W</kbd>gas<kbd>S</kbd>brake<kbd>A</kbd><kbd style="margin-left: 0">D</kbd>change
+          lane<kbd>Space</kbd>nitrous<kbd>Shift</kbd>gear up<kbd>Ctrl</kbd>gear down<kbd>E</kbd>horn and
+          flash<kbd>C</kbd>camera<kbd>R</kbd>look back<kbd>H</kbd>hide display<kbd>F</kbd>full screen<kbd>Esc</kbd>pause
+        </p>
+      </section>
+      <section id="hud" hidden>
+        <canvas id="map" width="150" height="330"></canvas>
+        <div id="mirror"></div>
+        <canvas id="tach" width="680" height="560"></canvas>
+        <div id="rank">
+          <div id="mode"></div>
+          <div id="pos"></div>
+          <div id="dist"></div>
+          <div id="time"></div>
+        </div>
+        <div id="toast"></div>
+        <div id="corner">Too fast for this bend</div>
+        <div id="big"></div>
+      </section>
+      <section id="pause" class="panel" hidden>
+        <div>
+          <h2>Paused</h2>
+          <button class="cta" id="resume">Resume</button>
+          <div class="row">
+            <button class="ghost" id="restart">Restart</button><button class="ghost garage">Main menu</button>
+          </div>
+          <div class="opts"></div>
+        </div>
+      </section>
+      <section id="results" class="panel" hidden>
+        <div>
+          <h2 id="rt"></h2>
+          <ol id="rl"></ol>
+          <ul id="rs"></ul>
+          <div class="row"><button class="cta" id="again">Go again</button><button class="ghost garage">Main menu</button></div>
+        </div>
+      </section>
+      <section id="add" class="panel" hidden>
+        <div>
+          <h2>Add a car</h2>
+          <ol>
+            <li>
+              Sign in to Sketchfab, open
+              <a
+                href="https://sketchfab.com/3d-models/mclaren-p1-wwwvecarzcom-adae2edc721e4ce7b31c1d06a581e30a"
+                target="_blank"
+                rel="noopener"
+                >McLaren P1</a
+              >
+              or
+              <a
+                href="https://sketchfab.com/3d-models/toyota-gr-supra-9231f2d5e71a43dd87603dc0b339d99d"
+                target="_blank"
+                rel="noopener"
+                >Toyota GR Supra</a
+              >, and press Download 3D Model.
+            </li>
+            <li>Pick the GLB format.</li>
+            <li>Drop the file anywhere on this window, or choose it below.</li>
+          </ol>
+          <p>The car stays in this browser's garage. Other .glb cars work too.</p>
+          <p id="amsg"></p>
+          <div class="row">
+            <button class="cta" id="afile">Choose file</button><button class="ghost" id="aclose">Close</button>
+          </div>
+          <input type="file" id="file" accept=".glb" hidden />
+        </div>
+      </section>
+      <div id="load"><span>Building cars</span></div>
+    </div>
+    <!--GAME-->
+  </body>
+</html>

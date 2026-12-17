@@ -1,0 +1,61 @@
+# Kaido Nights
+
+3D highway racing game. Open `kaido-nights.html` in Chrome or Edge to play.
+
+## Where things are
+
+| Looking for | File |
+| --- | --- |
+| Every car: shape, colors, engine, category | `src/cars/specs.js` |
+| Car body builder, wheels, wings, paint finishes, lamps | `src/cars/carmodel.js` |
+| Curved body surface math | `src/cars/shell.js` |
+| Interiors, dashboards, steering wheels, helmet | `src/cars/cabin.js` |
+| Number plates by country | `src/cars/plates.js` |
+| Tracks: names, lanes, length, sky, light | `src/world/env.js` |
+| Road shape | `src/world/track.js` |
+| Scenery: buildings, barriers, signs | `src/world/world.js` |
+| Engine, horn and crash sounds | `src/engine/audio.js` |
+| Motion blur, bloom, color | `src/engine/post.js` |
+| Small shared helpers | `src/engine/util.js` |
+| Driving, rivals, traffic, horn reactions, cameras, Garage, keys | `src/main.js` |
+| Menus and their styling | `src/index.html` |
+
+Useful words to search in `src/main.js`: `function drive`, `function ai`, `function honk`,
+`function answer`, `function paddle`, `function camera`, `function cluster`, `function dash`,
+`function renderGarage`, `function outfit`, `keydown`.
+
+## Keys
+
+W gas, S brake, A and D change lane, Space nitrous, Shift gear up, Ctrl (or Q) gear down,
+E horn and light flash, C camera, R look back, H hide display, F full screen, G garage, Esc pause.
+
+## Rebuild after a change
+
+Needs Node.js. Run `npm install` once, then `npm run build`. It writes `kaido-nights.html`
+and `dist/index.html`.
+
+## Third-party code
+
+`kaido-nights.html` includes [three.js](https://threejs.org), used under the MIT License:
+
+> The MIT License
+> 
+> Copyright © 2010-2025 three.js authors
+> 
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+> 
+> The above copyright notice and this permission notice shall be included in
+> all copies or substantial portions of the Software.
+> 
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+> THE SOFTWARE.

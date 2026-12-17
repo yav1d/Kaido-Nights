@@ -1,0 +1,471 @@
+import * as THREE from 'three';
+import { canvas, rng, fbm, vnoise, lerp, clamp } from '../engine/util.js';
+const C = (h, k = 1) => new THREE.Color(h).multiplyScalar(k);
+export const THEMES = {
+  sunset: {
+    name: 'Bayshore Sunset',
+    desc: 'Wide bay highway at golden hour',
+    km: 8,
+    lanes: 4,
+    lw: 3.6,
+    shL: 1.4,
+    shR: 1.6,
+    curves: [
+      [0.22, 310, 0],
+      [0.12, 170, 1.3],
+    ],
+    hills: [
+      [3, 160, 0],
+      [2, 310, 1],
+    ],
+    top: C(0x3f5f8c, 0.85),
+    mid: C(0xd9b48e, 0.95),
+    hor: C(0xffa25a, 1.25),
+    sun: C(0xffb066, 26),
+    sunDir: [-0.62, 0.16, -0.75],
+    cloud: C(0xff9c7a, 0.9),
+    cloudAmt: 0.38,
+    stars: 0,
+    fog: C(0xc98a62, 0.62),
+    fogD: 0.00115,
+    dir: C(0xffb27a, 3.4),
+    hemi: [C(0x8fa6cf), C(0x7a5f4c), 1.5],
+    env: 1.5,
+    lampI: 0,
+    lampC: C(0xffa040),
+    night: 0,
+    exp: 1.08,
+    bloom: 0.16,
+    grade: { lift: [0.012, 0.008, 0.02], gain: [1.05, 1, 0.95], sat: 1.08 },
+    traffic: 1,
+  },
+  midnight: {
+    name: 'Midnight Expressway',
+    desc: 'Elevated loop, harbour bridge, tunnel',
+    km: 8,
+    lanes: 3,
+    lw: 3.5,
+    shL: 1.3,
+    shR: 1.3,
+    curves: [
+      [0.34, 260, 0],
+      [0.12, 130, 0.6],
+    ],
+    hills: [
+      [4, 190, 0],
+      [2, 90, 2],
+    ],
+    top: C(0x0a1c44, 0.5),
+    mid: C(0x11305e, 0.55),
+    hor: C(0x24466b, 0.62),
+    sun: C(0xbfd4ff, 3),
+    sunDir: [0.5, 0.55, -0.6],
+    cloud: C(0x93acd0, 0.42),
+    cloudAmt: 0.5,
+    stars: 1,
+    fog: C(0x122238, 0.5),
+    fogD: 0.0013,
+    dir: C(0x8fb0ff, 0.32),
+    hemi: [C(0x35508a), C(0x2a1b10), 0.55],
+    env: 0.75,
+    lampI: 62,
+    lampC: C(0xffa04a),
+    night: 1,
+    exp: 1.08,
+    bloom: 0.3,
+    grade: { lift: [0.004, 0.006, 0.016], gain: [1.06, 1, 0.96], sat: 1.12 },
+    traffic: 0.9,
+  },
+  canyon: {
+    name: 'Canyon Run',
+    desc: 'Open desert highway in hard daylight',
+    km: 7,
+    lanes: 3,
+    lw: 3.7,
+    shL: 1.8,
+    shR: 1.4,
+    curves: [
+      [0.5, 230, 0],
+      [0.14, 110, 0.8],
+    ],
+    hills: [
+      [9, 190, 0],
+      [3, 85, 1],
+    ],
+    top: C(0x3b74b8, 0.95),
+    mid: C(0x9fc0dc, 1.05),
+    hor: C(0xe6d6bd, 1.1),
+    sun: C(0xfff0d0, 40),
+    sunDir: [0.55, 0.62, 0.35],
+    cloud: C(0xffffff, 1.1),
+    cloudAmt: 0.25,
+    stars: 0,
+    fog: C(0xcdbfa9, 0.8),
+    fogD: 0.00075,
+    dir: C(0xfff0d8, 3.6),
+    hemi: [C(0xa9c6ea), C(0xa07f57), 0.8],
+    env: 0.8,
+    lampI: 0,
+    lampC: C(0xffffff),
+    night: 0,
+    exp: 0.8,
+    bloom: 0.1,
+    grade: { lift: [0.01, 0.008, 0.004], gain: [1.04, 1, 0.94], sat: 0.96 },
+    traffic: 0.75,
+  },
+};
+export function makeSky(t) {
+  const u = {
+    top: { value: t.top },
+    mid: { value: t.mid },
+    hor: { value: t.hor },
+    sunC: { value: t.sun },
+    sunD: { value: new THREE.Vector3(...t.sunDir).normalize() },
+    cl: { value: t.cloud },
+    ca: { value: t.cloudAmt },
+    st: { value: t.stars },
+    tm: { value: 0 },
+  };
+  const m = new THREE.ShaderMaterial({
+    uniforms: u,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: `varying vec3 d;void main(){d=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww*vec4(1,1,.99999,1);}`,
+    fragmentShader: `varying vec3 d;uniform vec3 top,mid,hor,sunC,sunD,cl;uniform float ca,st,tm;
+   float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+   float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+   float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<6;i++){s+=a*n(p);p=p*2.07+vec2(13.1,7.7);a*=.5;}return s;}
+   void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(hor,mid,smoothstep(0.,.17,y));c=mix(c,top,smoothstep(.08,.62,y));
+    float s=max(dot(v,sunD),0.);c+=sunC*(smoothstep(.9996,.9999,s)+.02*pow(s,60.)+.006*pow(s,8.));
+    vec2 q=v.xz/(y+.16)*1.25+vec2(tm*.003,0.);float f=fb(q*vec2(1.,1.6)+fb(q*1.7)*.6);float k=smoothstep(1.-ca-.12,1.-ca+.2,f)*smoothstep(.02,.2,y);
+    float lit=smoothstep(.35,.9,fb(q*1.6+sunD.xz*.35)+.25);c=mix(c,cl*mix(.55,1.25,lit)+sunC*.006*pow(s,5.),k*.85);
+    if(st>0.){vec2 g=v.xz/(y+.35)*95.;vec2 i=floor(g);float r=h(i);vec2 o=fract(g)-.5;c+=st*(1.-k)*step(.985,r)*smoothstep(.14,.0,length(o))*smoothstep(.04,.3,y)*vec3(.7,.8,1.)*fract(r*917.);}
+    gl_FragColor=vec4(c,1.);}`,
+  });
+  const s = new THREE.Mesh(new THREE.SphereGeometry(2800, 48, 32), m);
+  s.frustumCulled = false;
+  s.renderOrder = -10;
+  return s;
+}
+export function makeEnv(renderer, t) {
+  const sc = new THREE.Scene(),
+    sky = makeSky(t);
+  sky.scale.setScalar(0.02);
+  sc.add(sky);
+  const g = new THREE.Mesh(
+    new THREE.CircleGeometry(50, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: t.night ? new THREE.Color(0.018, 0.016, 0.016) : t.fog.clone().multiplyScalar(0.15) }),
+  );
+  g.position.y = -2;
+  sc.add(g);
+  const add = (w, h, x, y, z, c) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: 2 }));
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    sc.add(m);
+  };
+  if (t.night) {
+    for (let i = -3; i <= 3; i++) {
+      add(2.2, 0.5, -7, 7, i * 8, C(0xffb060, 26));
+      add(1.6, 0.4, 9, 8, i * 8 + 3, C(0xffb060, 18));
+    }
+    add(40, 1.6, -26, 2.5, 0, C(0x6fa0d8, 0.5));
+    add(40, 1.4, 26, 2.5, 0, C(0xff7050, 0.4));
+    for (let i = 0; i < 16; i++) add(1, 1.4, -25, 1 + (i % 4) * 1.6, -24 + i * 3, C(i % 3 ? 0xffdca0 : 0x8fd0ff, 2));
+  } else {
+    const r = rng(5);
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * 6.28;
+      add(6 + r() * 8, r() * 5 + 1, Math.sin(a) * 45, 0, Math.cos(a) * 45, t.fog.clone().multiplyScalar(0.25 + r() * 0.2));
+    }
+  }
+  const p = new THREE.PMREMGenerator(renderer);
+  const rt = p.fromScene(sc, 0.003, 0.1, 200);
+  p.dispose();
+  return rt;
+}
+export function makeSkyline(t, id) {
+  const r = rng(9);
+  const c = canvas(4096, 256, (g, w, h) => {
+    if (id === 'canyon') {
+      for (let l = 0; l < 3; l++) {
+        g.fillStyle = ['rgba(176,146,126,.75)', 'rgba(168,124,94,.85)', 'rgba(150,104,74,.95)'][l];
+        g.beginPath();
+        g.moveTo(0, h);
+        for (let x = 0; x <= w; x += 6) {
+          const a = (x / w) * Math.PI * 2,
+            n = fbm(Math.cos(a) * (4 + l * 3) + 20, Math.sin(a) * (4 + l * 3) + l * 9 + 20, 5);
+          const m = clamp((n - 0.45) * 9);
+          g.lineTo(x, h - (22 - l * 5) - m * (90 - l * 26) - n * 24);
+        }
+        g.lineTo(w, h);
+        g.fill();
+      }
+      return;
+    }
+    for (let l = 0; l < 2; l++)
+      for (let x = 0; x < w;) {
+        const bw = 10 + r() * 34,
+          a = 0.5 + 0.5 * Math.sin((x / w) * Math.PI * 8 + 1),
+          bh = (14 + r() * r() * 130 * (0.4 + a)) * (l ? 0.62 : 1);
+        g.fillStyle = t.night ? (l ? '#0c1422' : '#111d31') : l ? '#7d5f55' : '#a07f6c';
+        g.globalAlpha = t.night ? 1 : l ? 0.95 : 0.75;
+        g.fillRect(x, h - bh, bw, bh);
+        if (r() < 0.2) g.fillRect(x + bw / 2, h - bh - 14, 2, 14);
+        if (t.night)
+          for (let yy = h - bh + 4; yy < h - 3; yy += 5)
+            for (let xx = x + 2; xx < x + bw - 3; xx += 4)
+              if (r() < 0.24) {
+                g.fillStyle = r() < 0.7 ? '#ffcf8a' : '#a5d4ff';
+                g.globalAlpha = 0.35 + r() * 0.6;
+                g.fillRect(xx, yy, 2, 2);
+              }
+        g.globalAlpha = 1;
+        x += bw * (0.6 + r() * 0.5);
+      }
+  });
+  const x = new THREE.CanvasTexture(c);
+  x.colorSpace = 'srgb';
+  x.wrapS = 1000;
+  const m = new THREE.Mesh(
+    new THREE.CylinderGeometry(2300, 2300, 230, 64, 1, true),
+    new THREE.MeshBasicMaterial({
+      map: x,
+      side: THREE.BackSide,
+      transparent: true,
+      fog: false,
+      depthWrite: false,
+      color: t.night ? 0xffffff : 0xd8d0cc,
+    }),
+  );
+  m.renderOrder = -9;
+  m.frustumCulled = false;
+  return m;
+}
+
+/* ---- textures ---- */
+const tex = (c, o = {}) => {
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = 1000;
+  t.anisotropy = 8;
+  if (!o.data) t.colorSpace = 'srgb';
+  return t;
+};
+const noiseTex = (sz, fn, data) =>
+  tex(
+    canvas(sz, sz, (g) => {
+      const im = g.createImageData(sz, sz);
+      for (let y = 0; y < sz; y++)
+        for (let x = 0; x < sz; x++) {
+          const c = fn(x, y),
+            i = (y * sz + x) * 4;
+          im.data[i] = c[0];
+          im.data[i + 1] = c[1];
+          im.data[i + 2] = c[2];
+          im.data[i + 3] = 255;
+        }
+      g.putImageData(im, 0, 0);
+    }),
+    { data },
+  );
+const tile = (f, x, y, s) => {
+  const u = x / s,
+    v = y / s;
+  return lerp(lerp(f(x + s, y + s), f(x, y + s), u), lerp(f(x + s, y), f(x, y), u), v);
+};
+export function textures() {
+  const r = rng(3),
+    asp = new Float32Array(512 * 512);
+  for (let i = 0; i < asp.length; i++) asp[i] = r();
+  const A = (x, y) => asp[((y & 511) << 9) | (x & 511)],
+    grit = (x, y) => (A(x, y) * 2 + A(x + 1, y) + A(x, y + 1) + A(x - 1, y) + A(x, y - 1)) / 6;
+  const T = {};
+  T.asphalt = noiseTex(512, (x, y) => {
+    const n = tile((a, b) => fbm(a / 60 + 9, b / 60 + 9, 4), x, y, 512),
+      v = 92 + n * 62 + (grit(x, y) - 0.5) * 84 + (A(x >> 1, y >> 1) > 0.965 ? 42 : 0);
+    return [v, v, v * 1.01];
+  });
+  T.asphaltN = noiseTex(
+    512,
+    (x, y) => [128 + (grit(x + 1, y) - grit(x - 1, y)) * 190, 128 + (grit(x, y + 1) - grit(x, y - 1)) * 190, 255],
+    true,
+  );
+  T.concrete = noiseTex(512, (x, y) => {
+    const n = tile((a, b) => fbm(a / 40, b / 90, 5), x, y, 512),
+      s = tile((a, b) => vnoise(a / 7, b / 160), x, y, 512),
+      v = 150 + n * 70 - s * 28 + (A(x, y) - 0.5) * 18 - (y % 256 < 3 ? 40 : 0);
+    return [v, v * 0.985, v * 0.95];
+  });
+  T.sand = noiseTex(512, (x, y) => {
+    const n = tile((a, b) => fbm(a / 34, b / 34, 5), x, y, 512),
+      v = 0.72 + n * 0.4 + (A(x, y) - 0.5) * 0.14 - (A(x >> 1, y >> 1) > 0.985 ? 0.25 : 0);
+    return [205 * v, 172 * v, 130 * v];
+  });
+  T.grass = noiseTex(512, (x, y) => {
+    const n = tile((a, b) => fbm(a / 30, b / 30, 5), x, y, 512),
+      v = 0.4 + n * 0.8 + (grit(x, y) - 0.5) * 0.9;
+    return [104 * v, 104 * v, 58 * v];
+  });
+  T.facade = [0, 1, 2, 3].map((k) => {
+    const R = rng(40 + k),
+      cols = 8,
+      rows = 8,
+      cw = 64,
+      lit = [];
+    for (let i = 0; i < 64; i++) lit.push(R());
+    const draw = (em) =>
+      canvas(512, 512, (g) => {
+        g.fillStyle = em ? '#000' : ['#9a9084', '#6d7681', '#b3aa9c', '#4a4f57'][k];
+        g.fillRect(0, 0, 512, 512);
+        for (let y = 0; y < rows; y++)
+          for (let x = 0; x < cols; x++) {
+            const l = lit[y * 8 + x],
+              on = l < [0.3, 0.38, 0.26, 0.45][k],
+              X = x * cw,
+              Y = y * cw;
+            const [wx, wy, ww, wh] = [
+              [12, 16, 40, 32],
+              [2, 10, 60, 44],
+              [8, 12, 22, 40],
+              [0, 14, 64, 32],
+            ][k];
+            if (em) {
+              if (on) {
+                const q = 0.45 + R() * 0.55;
+                g.fillStyle = R() < 0.68 ? `rgb(${255 * q},${205 * q},${135 * q})` : `rgb(${180 * q},${220 * q},${255 * q})`;
+                g.fillRect(X + wx, Y + wy, ww, wh);
+                g.fillStyle = 'rgba(0,0,0,.5)';
+                if (R() < 0.6) g.fillRect(X + wx, Y + wy, ww * R(), wh);
+                g.fillRect(X + wx, Y + wy + wh * (0.5 + R() * 0.4), ww, wh);
+                if (k === 2 && R() < 0.5) {
+                  g.fillStyle = '#e8b070';
+                  g.fillRect(X + 34, Y + wy, 22, wh);
+                }
+              }
+            } else {
+              g.fillStyle = '#1c232c';
+              g.fillRect(X + wx, Y + wy, ww, wh);
+              if (k === 2) g.fillRect(X + 34, Y + wy, 22, wh);
+              g.fillStyle = 'rgba(150,180,210,.22)';
+              g.fillRect(X + wx, Y + wy, ww, wh * 0.4);
+              g.fillStyle = 'rgba(255,255,255,.14)';
+              g.fillRect(X, Y + 60, cw, 3);
+              g.fillStyle = 'rgba(0,0,0,.3)';
+              g.fillRect(X + wx + ww / 2 - 1, Y + wy, 2, wh);
+            }
+          }
+      });
+    return { map: tex(draw(false)), em: tex(draw(true)) };
+  });
+  T.leaf = tex(
+    canvas(512, 512, (g) => {
+      const R = rng(8);
+      for (let i = 0; i < 3400; i++) {
+        const a = R() * 6.28,
+          q = Math.sqrt(R()) * 215,
+          l = 0.5 + R() * 0.6 - (q * Math.sin(a)) / 700;
+        const x = 256 + Math.cos(a) * q,
+          y = 250 + Math.sin(a) * q * 0.94 + Math.sin(a * 5) * 14;
+        g.fillStyle = `rgb(${112 * l},${104 * l},${48 * l})`;
+        g.beginPath();
+        g.ellipse(x, y, 5 + R() * 7, 3 + R() * 4, R() * 3, 0, 7);
+        g.fill();
+      }
+    }),
+  );
+  T.bush = tex(
+    canvas(256, 256, (g) => {
+      const R = rng(12);
+      for (let i = 0; i < 420; i++) {
+        const a = -Math.PI * (0.04 + 0.92 * R()),
+          l = 70 + R() * 62,
+          s = 0.45 + R() * 0.75;
+        g.strokeStyle = `rgb(${118 * s},${116 * s},${74 * s})`;
+        g.lineWidth = 1.5 + R() * 3;
+        g.beginPath();
+        g.moveTo(128 + (R() - 0.5) * 40, 254);
+        g.quadraticCurveTo(
+          128 + Math.cos(a) * l * 0.4,
+          254 + Math.sin(a) * l,
+          128 + Math.cos(a) * l * 0.95,
+          250 + Math.sin(a) * l * 1.5 * (0.6 + R() * 0.4),
+        );
+        g.stroke();
+      }
+    }),
+  );
+  return T;
+}
+const F = '"Yu Gothic","Noto Sans JP",Arial,sans-serif';
+const signs = [
+  ['湾岸線', 'Wangan', '羽田  横浜', 'Haneda  Yokohama'],
+  ['都心環状線', 'Inner Loop', '銀座  霞が関', 'Ginza  Kasumigaseki'],
+  ['台場', 'Daiba', '有明  新木場', 'Ariake  Shin-kiba'],
+  ['芝浦', 'Shibaura', '浜崎橋', 'Hamazakibashi'],
+];
+export function signTex(i, canyon) {
+  const s = canyon
+    ? [
+        ['Dry Creek', 'EXIT 41', 'Red Mesa  12', ''],
+        ['Red Mesa', 'EXIT 48', 'Cactus Flat  27', ''],
+        ['Scenic View', '2 MILES', '', ''],
+        ['Cactus Flat', 'EXIT 55', '', ''],
+      ][i % 4]
+    : signs[i % 4];
+  return tex(
+    canvas(1024, 512, (g, w, h) => {
+      g.fillStyle = '#0b6b43';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#eef3ee';
+      g.lineWidth = 10;
+      g.beginPath();
+      g.roundRect(16, 16, w - 32, h - 32, 28);
+      g.stroke();
+      g.fillStyle = '#f3f6f3';
+      g.textAlign = 'left';
+      g.font = '700 130px ' + F;
+      g.fillText(s[0], 70, 170);
+      g.font = '600 64px Arial,sans-serif';
+      g.fillText(s[1], 74, 250);
+      g.font = '700 88px ' + F;
+      g.fillText(s[2], 70, 370);
+      g.font = '600 48px Arial,sans-serif';
+      g.fillText(s[3], 74, 440);
+      g.save();
+      g.translate(900, 300);
+      g.fillRect(-13, -40, 26, 170);
+      g.beginPath();
+      g.moveTo(-62, -30);
+      g.lineTo(0, -130);
+      g.lineTo(62, -30);
+      g.fill();
+      g.restore();
+    }),
+  );
+}
+export function neonTex(i) {
+  const s = [
+    ['熱湯', '#ff4a3c'],
+    ['TAKO8', '#39c8ff'],
+    ['夜行', '#ffb02e'],
+    ['KAIDO', '#ff5fa8'],
+    ['無限', '#5dffb0'],
+    ['ORBIT', '#e9edf5'],
+  ][i % 6];
+  return tex(
+    canvas(512, 256, (g, w, h) => {
+      g.fillStyle = '#07080b';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = s[1];
+      g.lineWidth = 8;
+      g.strokeRect(14, 14, w - 28, h - 28);
+      g.fillStyle = s[1];
+      g.shadowColor = s[1];
+      g.shadowBlur = 30;
+      g.textAlign = 'center';
+      g.font = '800 128px ' + F;
+      g.fillText(s[0], w / 2, 174);
+    }),
+  );
+}
