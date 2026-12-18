@@ -42,7 +42,7 @@ export function makeShell(c, res = 1) {
       yR = yT - cr,
       H = yS - yB,
       G = yR - yS,
-      w5 = W * (c.shoulder || 0.945);
+      w5 = W * (c.shoulderF ? lerp(c.shoulderF, c.shoulder, smooth(0.8, 1.6, d)) : c.shoulder || 0.945);
     const cabin = smooth(0.06, 0.25, G);
     if (fold) {
       // flat panels meeting at hard edges: tucked sill, waist crease, one straight pane from belt to roof
@@ -96,7 +96,7 @@ export function makeShell(c, res = 1) {
       const k = 1 - smooth(4.5, 5.6, v);
       let b = 0;
       for (const a of [c.fa, c.ra]) b = Math.max(b, 1 - smooth(Ra - 0.02, Ra + 0.2, Math.hypot(d - a, (y - c.wheelR) * 0.9)));
-      x += fl * b * k;
+      x += (d < L / 2 ? (c.flareF ?? fl) : fl) * b * k;
       const m = dm(d);
       if (m > 0) {
         const q = v < VC ? Math.pow(Math.max(0, (v - 0.9) / (VC - 0.9)), 1.5) : Math.max(0, 1 - (v - VC) / 0.375);
@@ -125,21 +125,15 @@ export function makeShell(c, res = 1) {
         t = (ad - d) / (ad - bd);
       y += 0.022 * Math.max(0, 1 - Math.abs(x - lerp(ax, bx, t)) / 0.12) * smooth(-0.02, 0.1, t) * (1 - smooth(0.5, 1.05, t));
     }
-    // the outer bonnet dives into each duct, while the centre panel behind it stays high
-    if (c.hoodDuct && v > 5 && d < c.cowl) {
-      const [[ax, ad], [bx, bd]] = c.hoodDuct,
-        l = Math.hypot(bx - ax, bd - ad),
-        ux = (bx - ax) / l,
-        ud = (bd - ad) / l,
-        t = ((x - ax) * ux + (d - ad) * ud) / l,
-        q = (x - ax) * ud - (d - ad) * ux;
-      y -=
-        0.03 *
-        smooth(-lerp(0.05, 0.13, t), 0, q) *
-        (1 - smooth(0, 0.17, q)) *
-        smooth(-0.12, 0.15, t) *
-        (1 - smooth(0.88, 1.12, t));
+    // raised centre spine, widening from the tip of the nose toward the screen
+    if (c.hoodSpine && v > 5 && d < c.cowl) {
+      const [h, w0, w1, dr, de] = c.hoodSpine,
+        w = lerp(w0, w1, smooth(0.1, 0.8, d));
+      y += h * (1 - smooth(w, w + 0.11, x)) * smooth(0, dr, d) * (1 - smooth(de - 0.35, de, d));
     }
+    if (c.wingDip && v > 5 && d < 1.3)
+      y -= c.wingDip * (1 - smooth(0.5, 0.78, x)) * smooth(0.14, 0.45, d) * (1 - smooth(0.5, 0.85, d));
+    if (c.tailDip && v > 5 && d > 3.4) y -= c.tailDip * smooth(3.5, 4.05, d) * (1 - smooth(0.6, 0.7, x)) * smooth(0.12, 0.24, x);
     // bonnet sunk between the front wings
     if (c.hoodDip && d < c.cowl)
       y -= c.hoodDip * smooth(6.2, 8, v) * smooth(0.2, 0.6, d) * (1 - smooth(c.cowl - 0.25, c.cowl, d));
@@ -171,8 +165,8 @@ export function makeShell(c, res = 1) {
   }
   const rows = [];
   for (let i = 0; i < nf; i++) rows.push([0, i / nf]);
-  // a bonnet with ducts in it needs a finer mesh, or their edges come out ragged
-  const n0 = c.hoodDuct && res > 0.4 ? Math.round(nc * 3.2) : nc;
+  // a sculpted nose needs a finer mesh, or its edges come out ragged
+  const n0 = c.hoodSpine && res > 0.4 ? Math.round(nc * 3.2) : nc;
   for (let i = 0; i <= n0; i++) rows.push([rf * (1 - Math.cos(((i / n0) * Math.PI) / 2)), 1]);
   for (let i = 1; i < nm; i++) rows.push([lerp(rf, L - rr, i / nm), 1]);
   for (let i = nc; i >= 0; i--) rows.push([L - rr * (1 - Math.cos(((i / nc) * Math.PI) / 2)), 1]);

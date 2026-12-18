@@ -8,6 +8,7 @@ const r = await build({
   write: false,
   target: 'es2022',
   charset: 'utf8',
+  loader: { '.bin': 'binary' },
   legalComments: 'none',
 });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');

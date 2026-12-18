@@ -11,6 +11,8 @@
 | Car body builder, wheels, wings, paint finishes, lamps | `src/cars/carmodel.js` |
 | Curved body surface math | `src/cars/shell.js` |
 | Interiors, dashboards, steering wheels, helmet | `src/cars/cabin.js` |
+| Carbon and trim of the Zafiro Aperta | `src/cars/aperta.js` |
+| Cars built from a stored 3D model, and the models | `src/cars/scan.js`, `src/cars/scans/` |
 | Number plates by country | `src/cars/plates.js` |
 | Tracks: names, lanes, length, sky, light | `src/world/env.js` |
 | Road shape | `src/world/track.js` |

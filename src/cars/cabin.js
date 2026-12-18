@@ -16,7 +16,7 @@ const TRIM = {
   falke: { a: '#25272a', b: '#8f959c', s: '#5d6268', t: 'carbon', w: '#b0171d', l: '#6aa8ff' },
   norra: { a: '#33373b', b: '#b4b0a8', s: '#85817a', t: 'metal', w: 0, l: '#d9e6ff' },
   fulmine: { a: '#1e2024', b: '#25272b', s: '#e04e10', t: 'carbon', w: '#e04e10', l: '#ff6a28' },
-  zefiro: { a: '#1e2024', b: '#a56e3a', s: '#dfd5c3', t: 'metal', w: '#15181a' },
+  zefiro: { a: '#1e2024', b: '#a3181d', s: '#d8b0a8', t: 'metal', w: '#15181a' },
   kagero: { a: '#1f2124', b: '#2b2e34', s: '#e8541a', t: 'carbon', w: '#e8541a', l: '#ff7a3c' },
   varg: { a: '#232427', b: '#2c2e32', s: '#d2b44a', t: 'metal', w: 0 },
   solene: { a: '#2a2523', b: '#a5713f', s: '#e0c49a', t: 'metal', w: 0, l: '#ffd9a0' },
@@ -27,6 +27,7 @@ const TRIM = {
   skoll: { a: '#1d1f22', b: '#b8480f', s: '#d9dcdf', t: 'carbon', w: '#e8590f', l: '#ff8a3c' },
   hibana: { a: '#1e2125', b: '#c6c9ca', s: '#17aebf', t: 'metal', w: '#17aebf', l: '#4fe4f5' },
   hayate: { a: '#222428', b: '#2a2d33', s: '#b8202a', t: 'carbon', w: '#a3151b' },
+  tsurugi: { a: '#1d1f22', b: '#761216', s: '#d22a2e', t: 'carbon', w: '#a3151b', l: '#ff4a3c' },
   suiren: { a: '#1e2022', b: '#a8161c', s: '#c81c22', t: 'plastic', w: '#a8161c' },
 };
 // each category gets its own cabin: display style, wheel, console, vents, ambient light, cupholders
@@ -36,6 +37,8 @@ const CAT_CFG = {
   super: { st: 'future', wheel: 'hex', console: 'bridge', vents: 'rect', led: true, cupholders: false },
   hyper: { st: 'future', wheel: 'gt', console: 'spine', vents: 'slot', led: true, cupholders: false },
   // stripped-back hypercar: hooded cluster, freestanding tablet, floating carbon rail
+  // driver-focused grand tourer: hooded analogue dials, round vents, red on black
+  gt: { st: 'modern', wheel: 'flat', console: 'sport', vents: 'round', led: true, cupholders: true },
   bare: { st: 'future', bare: 1, wheel: 'gt', console: 'rail', vents: 'jet', led: true, cupholders: false },
   wagon: { st: 'modern', wheel: 'flat', console: 'tourer', vents: 'blade', led: true, cupholders: true },
   open: { st: 'luxe', wheel: 'luxe', console: 'gated', vents: 'round', led: false, cupholders: false },
@@ -633,6 +636,10 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   } else if (lux) {
     plane('aux', 0.27, 0.09, 0, dt - 0.045, db + 0.034, -0.12, 0, K.metal, 0.007);
     plane('nav', 0.17, 0.096, 0, dt - 0.27, db + 0.063, -0.24, 0, K.metal, 0.006);
+  } else if (c.cabin === 'gt') {
+    // screen set into the dash and turned to the driver, race read-out clear of it on the far side
+    plane('nav', 0.27, 0.152, -0.03, dt - 0.05, db + 0.026, -0.14, 0.12, K.metal, 0.006);
+    plane('aux', 0.21, 0.07, -0.385, dt - 0.088, db + 0.026, -0.1, 0.06, K.metal, 0.004);
   } else if (isCoupe) {
     // Track coupe: sleek wide center nav/map display angled toward driver
     plane('nav', 0.3, 0.167, -0.06, gy, gz + 0.014, -0.14, 0.12, K.screen, 0.005);
@@ -1155,7 +1162,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     roofAt = (x, z) => castY(sh.tris, x, z);
   let lid = 9;
   for (const x of [-0.11, 0.02, 0.15]) for (const z of [-0.06, 0.04]) lid = Math.min(lid, roofAt(x, mz + z));
-  const my = Math.min(eye.y + (c.open ? 0.06 : 0.085), lid - 0.062),
+  const my = Math.min(eye.y + (c.open ? 0.06 : c.cabin === 'gt' ? 0.1 : 0.085), lid - 0.062),
     mir = new THREE.Mesh(new THREE.PlaneGeometry(0.232, 0.058), new THREE.MeshBasicMaterial({ color: 0x222222 }));
   mir.position.set(0.02, my, mz);
   mir.rotation.set(0.06, 0.3, 0);
@@ -1166,7 +1173,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   mb.translateZ(-0.0135);
   g.add(mb);
   {
-    const top = Math.min(my + 0.095, roofAt(0.02, mz - 0.03) - 0.012),
+    const top = Math.min(my + (c.cabin === 'gt' ? 0.2 : 0.095), roofAt(0.02, mz - 0.03) - 0.012),
       h = Math.max(0.02, top - my - 0.02);
     b.add(K.plastic, at(new THREE.CylinderGeometry(0.007, 0.01, h, 14), 0.02, my + 0.02 + h / 2, mz - 0.025, 0.12));
   }
