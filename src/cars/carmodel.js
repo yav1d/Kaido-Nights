@@ -290,6 +290,7 @@ const RIMS = {
   petal: { n: 7, w0: 0.016, w1: 0.02, bend: 0.22 },
   turbine: { n: 22, w0: 0.005, w1: 0.017 },
   mesh: { n: 9, w0: 0.013, w1: 0.012, cross: 1 },
+  disc: { n: 8 },
 };
 export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
   const sg = lite ? 28 : 52,
@@ -383,9 +384,37 @@ export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
     f.computeVertexNormals();
     return f;
   };
+  if (style === 'disc')
+    // flat aero cover: one shallow cone with a raised centre plate
+    b.add(
+      rim,
+      L([
+        [0.07, fz - 0.01],
+        [0.075, fz],
+        [r1 - 0.03, fz + 0.022],
+        [r1 + 0.004, fz + 0.016],
+        [r1 + 0.004, fz - 0.02],
+      ]),
+    );
   for (let i = 0; i < st.n; i++) {
     const a = (i / st.n) * Math.PI * 2;
-    if (st.pair) b.add(rim, spoke(a - st.pair), spoke(a + st.pair));
+    if (style === 'disc') {
+      // angular slits near the edge
+      const q = new THREE.Shape(),
+        e = r1 - 0.04,
+        m = lerp(r0, r1, 0.5);
+      q.moveTo(m, -0.004);
+      q.lineTo(e, -0.034);
+      q.lineTo(e, 0.004);
+      q.lineTo(m + 0.02, 0.006);
+      const g = new THREE.ShapeGeometry(q);
+      g.applyMatrix4(new THREE.Matrix4().makeBasis(new V3(0, 1, 0), new V3(0, 0, 1), new V3(1, 0, 0)));
+      // lie on the cone
+      const p = g.attributes.position;
+      for (let k = 0; k < p.count; k++)
+        p.setX(k, fz + 0.0015 + 0.022 * ((Math.hypot(p.getY(k), p.getZ(k)) - 0.075) / (r1 - 0.105)));
+      b.add(M.void, tf(g, 0, 0, 0, a));
+    } else if (st.pair) b.add(rim, spoke(a - st.pair), spoke(a + st.pair));
     else if (st.cross) b.add(rim, spoke(a, 0.35), spoke(a, -0.35));
     else b.add(rim, spoke(a, st.bend || 0));
   }
@@ -547,6 +576,7 @@ function carve(c, res) {
   if (c.void) take('void', reg(c.void, 0.4, false));
   for (const q of c.vents || []) take('void', (x, y, z, v, d) => Math.max(sdPoly(q, x, d) - 0.01, (6 - v) * 0.1));
   if (c.roofTrim) take('carbon', (x, y, z, v, d) => Math.max((7.85 - v) * 0.08, c.roofF - 0.03 - d, d - c.roofR - 0.1));
+  if (c.glassRoof) take('glass', (x, y, z, v, d) => Math.max((7.95 - v) * 0.08, c.roofF + 0.02 - d, d - c.roofR + 0.02));
   if (c.roofBlack) take('trim', (x, y, z, v, d) => Math.max((7.3 - v) * 0.08, c.roofF - 0.03 - d, d - c.roofR - 0.1));
   if (c.side) take('void', (x, y, z, v, d) => Math.max(sdPoly(c.side, d, y) - 0.02, (v - 5) * 0.1));
   for (const q of c.carb || []) take('carbon', (x, y, z, v, d) => Math.max(sdPoly(q, d, y), (v - 5) * 0.1));
@@ -601,7 +631,8 @@ function carve(c, res) {
       (x, y) => y - 0.5,
       (x, y, z, v, d) => Math.max(d - c.fa + 0.36, 0.3 - d),
     );
-    if (res > 0.8)
+    // filler cap; folded electric cars do without one
+    if (res > 0.8 && !c.fold)
       take(
         'gap',
         (x, y, z, v, d) =>
@@ -952,6 +983,7 @@ export const RIM_LIST = {
   blade: 'Blade',
   petal: 'Petal',
   turbine: 'Turbine',
+  disc: 'Aero disc',
 };
 // only the pillars, roof and cowl are ever seen from inside
 const cabinSkin = (t, c) => {
@@ -1625,7 +1657,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   seat(-0.36, eye.z + 0.05);
   b.add(
     K ? K.suit : M.interior,
-    box(W * 1.7, 0.05, c.roofR - c.cowl, 0, eye.y - 0.86, (c.cowl + c.roofR) / 2 - L / 2),
+    box(W * 1.7, 0.05, c.roofR - c.cowl, 0, Math.max(eye.y - 0.86, sh.bot(L / 2) + 0.035), (c.cowl + c.roofR) / 2 - L / 2),
     // with a detailed cabin the tunnel stays low, under the console's own parts
     K ? rbox(0.2, 0.15, 1.0, 0.04, 0, eye.y - 0.785, eye.z - 0.15) : rbox(0.2, 0.28, 1.0, 0.04, 0, eye.y - 0.72, eye.z - 0.15),
     box(W * 1.5, 0.5, 0.04, 0, eye.y - 0.5, c.roofR - L / 2 - 0.05),

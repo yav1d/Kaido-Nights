@@ -23,6 +23,7 @@ const TRIM = {
   kestrel: { a: '#1e2024', b: '#25272b', s: '#e0a500', t: 'carbon', w: '#e0a500', l: '#ffd24d' },
   bison: { a: '#1f2125', b: '#2b2e33', s: '#c8141a', t: 'carbon', w: '#c8141a', l: '#4a8cff' },
   shiro: { a: '#1c1d20', b: '#9e141a', s: '#c81c22', t: 'plastic', w: '#c81c22' },
+  hibana: { a: '#1e2125', b: '#c6c9ca', s: '#17aebf', t: 'metal', w: '#17aebf', l: '#4fe4f5' },
   hayate: { a: '#222428', b: '#2a2d33', s: '#b8202a', t: 'carbon', w: '#a3151b' },
   suiren: { a: '#202123', b: '#26272a', s: '#7a7d82', t: 'plastic', w: 0 },
 };

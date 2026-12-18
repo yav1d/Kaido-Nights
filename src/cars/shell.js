@@ -13,9 +13,12 @@ export function makeShell(c, res = 1) {
   const nc = Math.max(4, (10 * res) | 0),
     nf = Math.max(4, (14 * res) | 0),
     nm = Math.max(res < 0.15 ? 18 : 24, (112 * res) | 0),
-    per = res < 0.15 ? 1 : res < 0.4 ? 3 : res < 0.8 ? 4 : 6;
+    // folded cars need an even count, so a row of points lands on every crease
+    fold = !!c.fold,
+    per = fold ? (res < 0.4 ? 2 : res < 0.8 ? 4 : 6) : res < 0.15 ? 1 : res < 0.4 ? 3 : res < 0.8 ? 4 : 6;
   const { rf, kf, rr, kr } = c.plan;
-  const ease = (d, r, k) => (d >= r ? 1 : 1 - k * (1 - Math.sqrt(Math.max(0, 1 - (1 - d / r) ** 2))));
+  const ease = (d, r, k) =>
+    d >= r ? 1 : fold ? 1 - k * (1 - d / r) : d >= r ? 1 : 1 - k * (1 - Math.sqrt(Math.max(0, 1 - (1 - d / r) ** 2)));
   const N = 11;
   function section(d) {
     const yB = bot(d),
@@ -29,6 +32,12 @@ export function makeShell(c, res = 1) {
       G = yR - yS,
       w5 = W * (c.shoulder || 0.945);
     const cabin = smooth(0.06, 0.25, G);
+    if (fold) {
+      // flat panels meeting at hard edges: tucked sill, waist crease, one straight pane from belt to roof
+      const s = c.fold.map(([x, h]) => [W * x, yB + h * H]),
+        up = (t, h) => [lerp(w5, xR, t), yS + h * G];
+      return [...s, [w5, yS], up(0.1, 0.1), up(0.8, 0.8), [xR, yR], [xR * 0.86, yR + cr], [xR * 0.4, yT], [0, yT]];
+    }
     const p = [
       [W * (c.tuck || 0.94), yB],
       [W * 0.985, yB + 0.2 * H],
@@ -87,14 +96,14 @@ export function makeShell(c, res = 1) {
     [x, y] = feature(d, v, x, y);
     const e = d < L / 2 ? ease(d, rf, kf) : ease(L - d, rr, kr);
     x *= e;
-    const et = d < L / 2 ? ease(d, 0.16, 0.12) : ease(L - d, 0.08, 0.06);
+    const et = fold ? 1 : d < L / 2 ? ease(d, 0.16, 0.12) : ease(L - d, 0.08, 0.06);
     y = 0.45 + (y - 0.45) * (y > 0.45 ? et : 1);
     const xw = c.hw * (d < L / 2 ? 1 - kf : 1 - kr);
     x *= s;
     let z = d;
     const wf = 1 - smooth(0, 0.75, d),
       wr = 1 - smooth(0, 0.6, L - d),
-      q = 1 - Math.min(1.6, (x / xw) ** 2);
+      q = fold ? 1 - Math.abs(x / xw) : 1 - Math.min(1.6, (x / xw) ** 2);
     z += wf * (-c.plan.bf * q + leanF(y)) + wr * (c.plan.br * q - leanR(y));
     return [x, y, z - L / 2];
   }
@@ -104,6 +113,15 @@ export function makeShell(c, res = 1) {
   for (let i = 1; i < nm; i++) rows.push([lerp(rf, L - rr, i / nm), 1]);
   for (let i = nc; i >= 0; i--) rows.push([L - rr * (1 - Math.cos(((i / nc) * Math.PI) / 2)), 1]);
   for (let i = nf - 1; i >= 0; i--) rows.push([L, i / nf]);
+  if (fold)
+    // move the closest row onto every fold line
+    for (const k of [c.top, c.belt, c.xr, c.wid].flat()) {
+      if (k[0] < rf + 0.02 || k[0] > L - rr - 0.02) continue;
+      let b = null;
+      for (const r of rows)
+        if (r[1] === 1 && r[0] > rf && r[0] < L - rr && (!b || Math.abs(r[0] - k[0]) < Math.abs(b[0] - k[0]))) b = r;
+      if (b) b[0] = k[0];
+    }
   const nv = (N - 1) * per,
     R = rows.length,
     C = nv + 1,
@@ -155,16 +173,50 @@ export function makeShell(c, res = 1) {
     Nn[i * 3 + 1] /= l;
     Nn[i * 3 + 2] /= l;
   }
+  // folded cars: each corner only blends with neighbouring faces that lie almost in the same plane
+  let Nc = null;
+  if (fold) {
+    const nf3 = T.length / 3,
+      fn = new Float64Array(T.length),
+      at = Array.from({ length: R * C }, () => []);
+    Nc = new Float64Array(T.length * 3);
+    for (let t = 0; t < nf3; t++) {
+      const [a, b, e] = [T[t * 3] * 3, T[t * 3 + 1] * 3, T[t * 3 + 2] * 3],
+        u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]],
+        v = [P[e] - P[a], P[e + 1] - P[a + 1], P[e + 2] - P[a + 2]];
+      fn[t * 3] = u[1] * v[2] - u[2] * v[1];
+      fn[t * 3 + 1] = u[2] * v[0] - u[0] * v[2];
+      fn[t * 3 + 2] = u[0] * v[1] - u[1] * v[0];
+      for (let k = 0; k < 3; k++) at[T[t * 3 + k]].push(t);
+    }
+    const len = (t) => Math.hypot(fn[t * 3], fn[t * 3 + 1], fn[t * 3 + 2]);
+    for (let i = 0; i < T.length; i++) {
+      const t = (i / 3) | 0,
+        l = len(t) || 1,
+        n = [0, 0, 0];
+      for (const q of at[T[i]]) {
+        const m = len(q);
+        if (m < 1e-12) continue;
+        const dot = (fn[t * 3] * fn[q * 3] + fn[t * 3 + 1] * fn[q * 3 + 1] + fn[t * 3 + 2] * fn[q * 3 + 2]) / (l * m);
+        if (q === t || dot > 0.988) for (let k = 0; k < 3; k++) n[k] += fn[q * 3 + k];
+      }
+      const m = Math.hypot(...n) || 1;
+      for (let k = 0; k < 3; k++) Nc[i * 3 + k] = n[k] / m;
+    }
+  }
   const out = new Array(T.length * S);
   let o = 0;
-  for (const i of T) {
-    const r = (i / C) | 0;
+  for (let t = 0; t < T.length; t++) {
+    const i = T[t],
+      r = (i / C) | 0,
+      V = Nc || Nn,
+      n = (Nc ? t : i) * 3;
     out[o++] = P[i * 3];
     out[o++] = P[i * 3 + 1];
     out[o++] = P[i * 3 + 2];
-    out[o++] = Nn[i * 3];
-    out[o++] = Nn[i * 3 + 1];
-    out[o++] = Nn[i * 3 + 2];
+    out[o++] = V[n];
+    out[o++] = V[n + 1];
+    out[o++] = V[n + 2];
     out[o++] = (i % C) / per;
     out[o++] = rows[r][0];
   }

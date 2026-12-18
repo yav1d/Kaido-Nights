@@ -2342,7 +2342,9 @@ const topSpeed = (c) => {
   for (let i = 0; i < 400; i++) {
     if ((c.eng.kw * 900) / v > (c.cd || 0.36) * v * v + c.mass * 0.12) v += 0.25;
   }
-  return v;
+  // the last gear can run out of revs before the air stops the car
+  const e = c.eng;
+  return Math.min(v, (e.red / (9.549 * e.fd * e.gears[e.gears.length - 1])) * c.wheelR);
 };
 const statRows = (c) =>
   [
@@ -2381,15 +2383,15 @@ function renderMenu() {
 const TABS = { cars: 'Cars', paint: 'Paint', wheels: 'Wheels', body: 'Body', cabin: 'Interior', plate: 'Plate', tune: 'Tune' },
   AIM = { paint: [-0.62, 1.15], wheels: [1.32, 0.62], body: [0.55, 1.3], plate: [0.12, 1.0] };
 const rimIcon = (k) => {
-  const n = { six: 6, five: 5, ten: 10, mesh: 9, blade: 5, petal: 7, turbine: 18 }[k],
-    w = { six: 5, five: 2, ten: 2.2, mesh: 1.6, blade: 6, petal: 3.4, turbine: 1.6 }[k];
+  const n = { six: 6, five: 5, ten: 10, mesh: 9, blade: 5, petal: 7, turbine: 18, disc: 8 }[k],
+    w = { six: 5, five: 2, ten: 2.2, mesh: 1.6, blade: 6, petal: 3.4, turbine: 1.6, disc: 2 }[k];
   let d = '';
   const P = (a, r) => `${(32 + Math.cos(a) * r).toFixed(1)} ${(32 + Math.sin(a) * r).toFixed(1)}`;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * TAU - TAU / 4;
     for (const o of k === 'five' ? [-0.17, 0.17] : k === 'mesh' ? [0, 0.01] : [0]) {
       const e = k === 'mesh' ? (o ? -0.35 : 0.35) : k === 'petal' ? 0.22 : 0;
-      d += `M${P(a + o, 6)}L${P(a + o + e, 24)}`;
+      d += `M${P(a + o, k === 'disc' ? 15 : 6)}L${P(a + o + e, 24)}`;
     }
   }
   return `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="#0b0b0c" stroke="#55585c" stroke-width="3"/><circle cx="32" cy="32" r="24.5" fill="none" stroke="#d6d9dc" stroke-width="2"/><path d="${d}" stroke="#d6d9dc" stroke-width="${w}"/><circle cx="32" cy="32" r="6" fill="#d6d9dc"/></svg>`;
