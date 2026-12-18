@@ -765,6 +765,43 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     for (let i = 0; i < 3; i++)
       b.add(K.plastic, rbox(0.022, 0.008, 0.026, 0.003, X(-0.05), hy - 0.268, eye.z - 0.25 + i * 0.036));
   }
+  // door tops: close the space between the flat panel and the window line, whatever shape that line has
+  for (const s of [-1, 1]) {
+    const L2 = c.L / 2,
+      d0 = Math.max(c.cowl - 0.02, eye.z - 0.88 + L2),
+      d1 = eye.z + 0.66 + L2,
+      n = 40,
+      P = [],
+      I = [],
+      hem = [];
+    for (let i = 0; i <= n; i++) {
+      const d = lerp(d0, d1, i / n),
+        [gx, gy, z] = sh.point(d, 5.62, 1),
+        xi = Math.min(zx - 0.017, gx - 0.03),
+        top = Math.max(gy, hy - 0.01);
+      for (const [x, y] of [
+        [gx - 0.006, gy + 0.002],
+        [lerp(gx, xi, 0.5), top + 0.004],
+        [xi + 0.012, top - 0.004],
+        [xi, top - 0.022],
+        [xi, hy - 0.09],
+      ])
+        P.push(s * x, y, z);
+      hem.push([s * (xi - 0.0005), top - 0.03, z]);
+    }
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < 4; j++) {
+        const a = i * 5 + j,
+          e = a + 5;
+        s > 0 ? I.push(a, a + 1, e, a + 1, e + 1, e) : I.push(a, e, a + 1, a + 1, e, e + 1);
+      }
+    const q = new THREE.BufferGeometry();
+    q.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    q.setIndex(I);
+    q.computeVertexNormals();
+    b.add(K.top, q);
+    b.add(K.st, seam(hem, 90));
+  }
   function sweepArm(X, s, y, z) {
     return tube(
       [
