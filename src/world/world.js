@@ -75,7 +75,7 @@ export class World {
     this.half = (t.lanes * t.lw) / 2;
     this.L = -this.half - t.shL;
     this.R = this.half + t.shR;
-    this.med = id === 'sunset' ? 5 : 1.2;
+    this.med = id === 'sunset' ? 5 : id === 'tropic' ? 4 : 1.2;
     // a two-way road has no second carriageway
     this.opp = t.two ? 1e5 : this.R + this.med + t.shR + this.half;
     this.lampLat = this.L - 0.4;
@@ -107,8 +107,14 @@ export class World {
         metal: S({ color: 0xb8bcc0, roughness: 0.42, metalness: 0.75 }),
         paint: S({ roughness: 0.6 }),
         ground: S({ map: id === 'canyon' ? T.sand : T.grass, roughness: 1 }),
-        water: S({ color: id === 'midnight' ? 0x05080d : 0x2b3a47, roughness: 0.16, metalness: 0.1 }),
+        water: S({
+          color: t.night ? 0x05080d : id === 'tropic' ? 0x0f8f9c : 0x2b3a47,
+          roughness: id === 'tropic' ? 0.22 : 0.16,
+          metalness: 0.1,
+        }),
         glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
+        sand: S({ map: T.sand, roughness: 1 }),
+        frond: S({ map: T.frond, alphaTest: 0.4, side: 2, roughness: 0.8 }),
         leaf: S({ map: T.leaf, alphaTest: 0.45, side: 2, roughness: 1 }),
         cedar: S({ map: T.cedar, alphaTest: 0.45, side: 2, roughness: 1 }),
         bush: S({ map: T.bush, alphaTest: 0.4, side: 2, roughness: 1 }),
@@ -141,7 +147,7 @@ export class World {
         s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad=road;vUp=normal.y;');
       let f = FRAG_HEAD + s.fragmentShader;
       // tree cards are lit as one round crown, not as flat planes
-      if (this.t.two && m.alphaTest)
+      if ((this.t.two || this.t.soft) && m.alphaTest)
         f = f.replace(
           '#include <normal_fragment_begin>',
           'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;float faceDirection=1.;',
@@ -163,7 +169,7 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
           );
       s.fragmentShader = f;
     };
-    m.customProgramCacheKey = () => 'w' + (road ? 1 : 0) + (this.t.two && m.alphaTest ? 't' : '');
+    m.customProgramCacheKey = () => 'w' + (road ? 1 : 0) + ((this.t.two || this.t.soft) && m.alphaTest ? 't' : '');
     return m;
   }
   /* ---- builders, all relative to the chunk origin ---- */
@@ -353,6 +359,15 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
     for (const h of [6.9, 8]) this.box('metal', s, (l + r) / 2, h, r - l, 0.14, 0.14, { c });
     for (let x = l; x < r - 0.9; x += 1.1) this.rod('metal', this.P(s, x, 7), this.P(s, x + 1.1, 8.05), 0.035, 0.035, 5, c);
     const n = this.t.lanes > 3 ? 2 : 1;
+    if (this.t.wrong) {
+      // you only ever see the backs of these signs
+      for (let k = 0; k < 2; k++) {
+        const x = lerp(l, r, (k + 0.7) / 2.4);
+        this.box('metal', s + 0.2, x, 5.7, 5.6, 2.8, 0.06, { c: [0.42, 0.43, 0.45] });
+        for (const e of [-1.9, 0, 1.9]) this.box('metal', s + 0.12, x + e, 5.6, 0.1, 3, 0.1, { c });
+      }
+      return;
+    }
     for (let k = 0; k < n; k++) this.sign('s' + ((i + k) % 4), s - 0.25, lerp(l, r, (k + 0.7) / (n + 0.4)), 5.7, 5.6, 2.8);
   }
   sign(k, s, l, h, w, ht) {
@@ -501,7 +516,7 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
     for (const k in this.b) {
       const m = new THREE.Mesh(this.b[k].build(), this.mat[k]);
       m.receiveShadow = !/glow|water|^n/.test(k);
-      m.castShadow = /conc|metal|leaf|cedar|bush|paint/.test(k);
+      m.castShadow = /conc|metal|leaf|frond|cedar|bush|paint/.test(k);
       grp.add(m);
     }
     grp.position.copy(this.o);
@@ -856,6 +871,325 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
         c = [0.2, 0.14, 0.1];
       this.rod('paint', this.P(s, l, h - 1), this.P(s, l, h + 9), 0.16, 0.11, 6, c);
       this.box('paint', s, l, h + 8, 2.6, 0.14, 0.14, { c });
+    }
+  }
+  // an expressway at dusk, driven against the flow: arrows, no-entry signs and sign backs all say turn around
+  gyaku(c) {
+    this.midnight(c);
+    const { s0, s1, i, L, Rr } = c,
+      tun = MOD(s0, 6000) >= 4000 && MOD(s0, 6000) < 4600,
+      white = [0.78, 0.78, 0.74];
+    for (let l = 0; l < this.t.lanes; l++) {
+      const x = (l + 0.5) * this.t.lw - this.half,
+        s = s0 + 50,
+        g = this.g('paint');
+      // painted arrow pointing at you
+      this.box('paint', s + 1.6, x, 0.01, 0.16, 0.004, 3, { c: white });
+      const b = g.p.length / 3;
+      for (const [a, e] of [
+        [s - 2.2, 0],
+        [s + 0.2, -0.45],
+        [s + 0.2, 0.45],
+      ]) {
+        const p = this.P(a, x + e, 0.016);
+        g.v(p.x, p.y, p.z, 0, 1, 0, 0, 0, white, a - s0, x + e, 0);
+      }
+      g.i.push(b, b + 1, b + 2, b, b + 2, b + 1);
+    }
+    if (!tun && i % 2 === 0)
+      for (const x of [L - 0.35, Rr + 0.6]) {
+        const s = s0 + 140,
+          p = this.P(s, x, 3.1),
+          f = this.P(s - 1, x, 3.1)
+            .sub(p)
+            .normalize(),
+          at = (k) => p.clone().addScaledVector(f, k);
+        this.box('metal', s, x, 0.9, 0.08, 1.9, 0.08, { c: [0.6, 0.6, 0.6] });
+        this.disc('paint', at(0.06), f, 0.62, [0.85, 0.85, 0.85]);
+        this.disc('paint', at(0.075), f, 0.57, [0.75, 0.02, 0.03]);
+        this.disc('glow', at(0.07), f, 0.6, [0.5, 0.02, 0.03]);
+        this.box('glow', s - 0.1, x, 3.0, 0.86, 0.2, 0.02, { c: [0.95, 0.95, 0.95] });
+      }
+    for (let s = s0 + 20; s < s1; s += 40)
+      for (const x of [L + 0.35, Rr - 0.35]) this.box('glow', s, x, 0.01, 0.1, 0.03, 0.1, { c: [2.4, 0.08, 0.05] });
+  }
+  // island coast road: palms, beach and sea on your side, jungle hillside across the median
+  tropic({ s0, s1, R, i, L, O, Rr, ol }) {
+    const a = {},
+      W = this.t.sea,
+      near = [];
+    for (let s = Math.max(0, s0 - 260); s <= s1 + 260; s += 5) {
+      this.tr.at(s, a);
+      near.push([a.x, a.z, a.y]);
+    }
+    const road = (x, z) => {
+        let m = 1e9,
+          w = 0,
+          y = 0;
+        for (const q of near) {
+          const d = (q[0] - x) ** 2 + (q[1] - z) ** 2,
+            k = 1 / (d * d + 1);
+          if (d < m) m = d;
+          w += k;
+          y += k * q[2];
+        }
+        return [Math.sqrt(m), y / w];
+      },
+      ground = (x, z, sd) => {
+        const [d, y] = road(x, z),
+          e = Math.max(0, d - (sd < 0 ? -L : O)),
+          n = fbm(x / 34 + 400, z / 34 + 4000, 4) - 0.5;
+        if (sd < 0)
+          return lerp(y - 0.05, W - 2.5, smooth(4, 62 + n * 46, e)) + smooth(1, 6, e) * (1 - smooth(30, 60, e)) * n * 1.6;
+        const b = fbm(x / 150 + 90, z / 150 + 900, 3) - 0.5;
+        return (
+          y -
+          0.05 +
+          smooth(1.5, 8, e) * 0.9 +
+          Math.max(0, e - 9) * 0.5 * (1 - 0.5 * smooth(50, 170, e)) +
+          smooth(5, 40, e) * (n * 12 + b * 40)
+        );
+      },
+      lats = [0, 1.2, 3, 5.5, 9, 13, 18, 24, 31, 39, 48, 60, 80, 110, 150, 210],
+      n = 25,
+      o = this.o;
+    for (const sd of [-1, 1]) {
+      const ed = sd < 0 ? L : O,
+        m = sd > 0 ? lats.length : 13,
+        g = this.g(sd > 0 ? 'ground' : 'sand'),
+        grid = [],
+        base = g.p.length / 3;
+      for (let k = 0; k <= n; k++) {
+        const s = lerp(s0, s1, k / n);
+        let stop = 0,
+          last = null;
+        for (let b = 0; b < m; b++) {
+          const l = ed + sd * lats[b],
+            cut = stop;
+          if (!stop) {
+            this.tr.at(s, a);
+            const x = a.x + Math.cos(a.h) * l,
+              z = a.z + Math.sin(a.h) * l,
+              h = b ? ground(x, z, sd) : a.y - 0.03,
+              e = 0.9,
+              N = new V3(
+                -(ground(x + e, z, sd) - ground(x - e, z, sd)) / (2 * e),
+                1,
+                -(ground(x, z + e, sd) - ground(x, z - e, sd)) / (2 * e),
+              ).normalize(),
+              // dry sand darkens where the waves reach it
+              c = sd < 0 ? (h < W + 0.7 ? [0.78, 0.74, 0.68] : b < 2 ? [0.95, 0.95, 0.9] : [1.18, 1.16, 1.12]) : [0.62, 1.0, 0.5];
+            last = [x, h, z, N, c, l];
+            if (road(x, z)[0] < Math.abs(l) - 1.5) stop = 1;
+          }
+          const v = last;
+          grid.push([v[0], v[1], v[2], cut]);
+          g.v(v[0] - o.x, v[1] - o.y, v[2] - o.z, v[3].x, v[3].y, v[3].z, v[0] * 0.1, v[2] * 0.1, v[4], s - s0, v[5], 0);
+        }
+      }
+      for (let k = 0; k < n; k++)
+        for (let b = 0; b < m - 1; b++) {
+          const q = base + k * m + b,
+            r = q + m;
+          sd > 0 ? g.i.push(q, q + 1, r + 1, q, r + 1, r) : g.i.push(q, r + 1, q + 1, q, r, r + 1);
+        }
+      // everything stands on the mesh itself
+      const put = (d, fn) => {
+        const s = s0 + R() * CH,
+          r = clamp(((s - s0) / CH) * n, 0, n - 0.001),
+          r0 = r | 0;
+        let b = 0;
+        while (b < m - 2 && lats[b + 1] < d) b++;
+        const t = clamp((d - lats[b]) / (lats[b + 1] - lats[b])),
+          q = (u, j) => grid[u * m + j],
+          c = [q(r0, b), q(r0, b + 1), q(r0 + 1, b), q(r0 + 1, b + 1)];
+        if (c.some((v) => v[3])) return;
+        const h = lerp(lerp(c[0][1], c[1][1], t), lerp(c[2][1], c[3][1], t), r - r0);
+        if (h > W + 0.6) fn(s, ed + sd * d, h - this.tr.at(s, a).y);
+      };
+      if (sd > 0) {
+        for (let k = 0; k < 34; k++) put(4.5 + R() ** 1.4 * 60, (s, l, h) => this.palm(s, l, h, 6 + R() * 5, R));
+        for (let k = 0; k < 130; k++)
+          put(9 + R() ** 1.3 * 150, (s, l, h) => {
+            const z = 5 + R() * 6,
+              q = 0.75 + R() * 0.5;
+            this.tree('leaf', s, l, h - z * 0.1, z * 1.25, z, [0.62 * q, 1.12 * q, 0.42 * q], R);
+          });
+        for (let k = 0; k < 120; k++)
+          put(1.8 + R() ** 1.5 * 34, (s, l, h) => {
+            const z = 0.7 + R() * 1.5,
+              q = 0.8 + R() * 0.6,
+              f = R();
+            this.card(
+              'bush',
+              s,
+              l,
+              h - 0.1,
+              z * 1.6,
+              z,
+              f < 0.14 ? [2.1 * q, 0.5 * q, 0.9 * q] : [0.6 * q, 1.25 * q, 0.45 * q],
+              R,
+            );
+          });
+      } else {
+        for (let k = 0; k < 30; k++) put(3.5 + R() ** 1.3 * 34, (s, l, h) => this.palm(s, l, h, 6 + R() * 5, R));
+        for (let k = 0; k < 34; k++)
+          put(2 + R() * 16, (s, l, h) => {
+            const z = 0.4 + R() * 0.7;
+            this.card('bush', s, l, h - 0.08, z * 1.6, z, [0.9, 1.35, 0.6], R);
+          });
+        for (let k = 0; k < 9; k++)
+          put(15 + R() * 22, (s, l, h) => {
+            // beach umbrella and two loungers
+            const c = [
+              [0.85, 0.12, 0.1],
+              [0.95, 0.75, 0.1],
+              [0.08, 0.42, 0.62],
+              [0.9, 0.9, 0.88],
+            ][(R() * 4) | 0];
+            this.rod('paint', this.P(s, l, h - 0.2), this.P(s, l, h + 2.3), 0.03, 0.03, 5, [0.85, 0.85, 0.82]);
+            this.rod('paint', this.P(s, l, h + 1.95), this.P(s, l, h + 2.45), 1.35, 0.03, 8, c);
+            for (const e of [-0.9, 0.9]) this.box('paint', s + e, l + 0.3, h + 0.25, 1.8, 0.07, 0.6, { c: [0.9, 0.88, 0.82] });
+          });
+        if (i % 3 === 1)
+          put(16, (s, l, h) => {
+            // thatched beach bar on stilts
+            for (const x of [-2, 2])
+              for (const z of [-1.6, 1.6])
+                this.rod('paint', this.P(s + z, l + x, h - 1), this.P(s + z, l + x, h + 2.7), 0.09, 0.09, 6, [0.3, 0.2, 0.12]);
+            this.box('paint', s, l, h + 0.3, 4.6, 0.14, 3.8, { c: [0.45, 0.31, 0.19] });
+            this.box('paint', s, l - 1.9, h + 0.44, 0.3, 0.95, 3.4, { c: [0.5, 0.34, 0.2] });
+            this.rod('paint', this.P(s, l, h + 2.5), this.P(s, l, h + 4.3), 3.6, 0.15, 10, [0.5, 0.4, 0.22]);
+          });
+        // surf: pale shallows and a line of foam where the beach meets the water
+        for (const [w0, w1, lift, c] of [
+          [-1, 17, 0.03, [0.2, 0.62, 0.6]],
+          [-1.4, 1.6, 0.07, [0.95, 0.98, 0.97]],
+        ]) {
+          const f = this.g('paint');
+          let prev = -1;
+          for (let k = 0; k <= n; k++) {
+            const row = k * m;
+            let b = 0;
+            while (b < m - 1 && grid[row + b + 1][1] > W) b++;
+            if (b >= m - 1 || grid[row + b + 1][3]) {
+              prev = -1;
+              continue;
+            }
+            const p = grid[row + b],
+              q = grid[row + b + 1],
+              t = clamp((p[1] - W) / (p[1] - q[1])),
+              s = lerp(s0, s1, k / n),
+              l = L - lerp(lats[b], lats[b + 1], t) - Math.sin(s * 0.13) * 0.8,
+              y = W - this.tr.at(s, a).y + lift,
+              A = this.P(s, l - w0, y),
+              B = this.P(s, l - w1, y),
+              v = f.v(A.x, A.y, A.z, 0, 1, 0, 0, 0, c, 0, -99, 0);
+            f.v(B.x, B.y, B.z, 0, 1, 0, 0, 0, c, 0, -99, 0);
+            if (prev >= 0) f.i.push(prev, v + 1, prev + 1, prev, v, v + 1);
+            prev = v;
+          }
+        }
+      }
+    }
+    // sea stacks offshore
+    if (i % 2)
+      for (let k = 0; k < 2; k++) {
+        const s = s0 + R() * CH,
+          l = L - 130 - R() * 260,
+          p = this.tr.pos(s, l, 0, new V3());
+        if (road(p.x, p.z)[0] > 110) this.rock(s, l, W - this.tr.at(s, a).y - 1, 7 + R() * 14, R);
+      }
+    const y = W - this.o.y;
+    {
+      // the sea is one level sheet; neighbouring chunks overlap in the same plane
+      const g = this.g('water'),
+        b = g.p.length / 3;
+      for (const [x, z] of [
+        [-1500, -1500],
+        [1500, -1500],
+        [1500, 1500],
+        [-1500, 1500],
+      ])
+        g.v(x, y, z, 0, 1, 0, 0, 0, W1, 0, -99, 0);
+      g.i.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    }
+    // planted median
+    this.ribbon(
+      'ground',
+      [
+        [Rr, -0.02],
+        [Rr + 0.6, 0.14],
+        [ol - 0.6, 0.14],
+        [ol, -0.02],
+      ],
+      s0,
+      s1,
+      5,
+      { us: 0.1, vs: 0.1, c: [0.65, 1.05, 0.5] },
+    );
+    for (let s = s0 + 12; s < s1; s += 25) {
+      this.palm(s, (Rr + ol) / 2, 0.1, 6.5 + R() * 2, R);
+      this.card('bush', s + 12, (Rr + ol) / 2, 0.05, 1.6, 0.9, [1.7, 0.5, 0.8], R);
+    }
+    this.rail(L - 0.5, s0, s1, 1);
+    this.rail(O + 0.5, s0, s1, -1);
+    for (let s = s0 + 6; s < s1; s += 12) {
+      const k = this.tr.at(s, a).k;
+      if (Math.abs(k) > 0.007) this.arrow(s, k > 0 ? L - 0.2 : Rr + 0.5, k > 0 ? -1 : 1);
+    }
+  }
+  palm(s, l, h, z, R) {
+    const a = R() * 6.28,
+      lean = 0.08 + R() * 0.22,
+      at = (t) => {
+        const p = this.P(s, l, h - 0.3 + z * t);
+        p.x += Math.cos(a) * lean * z * t * t;
+        p.z += Math.sin(a) * lean * z * t * t;
+        return p;
+      };
+    for (let k = 0; k < 4; k++)
+      this.rod('paint', at(k / 4), at((k + 1) / 4), 0.2 - 0.025 * k, 0.175 - 0.025 * k, 6, [
+        0.36 - 0.03 * (k % 2),
+        0.29 - 0.03 * (k % 2),
+        0.2,
+      ]);
+    const g = this.g('frond'),
+      c = at(1),
+      n = 11,
+      a0 = R() * 6,
+      len = 2.3 + z * 0.13;
+    for (let f = 0; f < n; f++) {
+      const t = a0 + (f / n) * 6.283 + R() * 0.3,
+        up = f % 2 ? 0.75 : 0.3,
+        dx = Math.cos(t),
+        dz = Math.sin(t),
+        q = 0.8 + R() * 0.4,
+        col = [0.8 * q, 1.05 * q, 0.6 * q];
+      let prev = -1;
+      for (let k = 0; k <= 4; k++) {
+        const e = k / 4,
+          r = len * e * (1 - 0.12 * e),
+          y = len * (up * e - (0.75 + up * 0.5) * e * e),
+          w = 0.55;
+        const v = g.v(
+          c.x + dx * r - dz * w,
+          c.y + y - 0.12,
+          c.z + dz * r + dx * w,
+          dx * 0.4,
+          0.85,
+          dz * 0.4,
+          e,
+          0,
+          col,
+          0,
+          -99,
+          0,
+        );
+        g.v(c.x + dx * r + dz * w, c.y + y - 0.12, c.z + dz * r - dx * w, dx * 0.4, 0.85, dz * 0.4, e, 1, col, 0, -99, 0);
+        if (prev >= 0) g.i.push(prev, prev + 1, v + 1, prev, v + 1, v);
+        prev = v;
+      }
     }
   }
   // mountain pass: the hill climbs on the left and falls away on the right

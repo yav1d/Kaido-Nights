@@ -40,6 +40,7 @@ const set = Object.assign(
     manual: false,
     quality: 'high',
     vol: 0.7,
+    traffic: 'normal',
     best: {},
     hud: true,
     mods: {},
@@ -644,7 +645,7 @@ function trafficTypes() {
       ['tail', Tl],
       ['head', Hd],
     ]) {
-      const x = (im[k] = new THREE.InstancedMesh(d.geo[k], m, 26));
+      const x = (im[k] = new THREE.InstancedMesh(d.geo[k], m, 44));
       x.frustumCulled = false;
       x.castShadow = !far && k === 'paint';
       x.receiveShadow = k === 'paint';
@@ -656,6 +657,9 @@ function trafficTypes() {
   }
 }
 let traffic = [];
+// traffic volume from the menu
+const VOL = { none: 0, light: 0.45, normal: 1, heavy: 1.5 },
+  volume = () => VOL[set.traffic] ?? 1;
 function spawn(t, s, dirn = 1) {
   const r = Math.random(),
     ty = r < 0.4 ? 0 : r < 0.6 ? 1 : r < 0.78 ? 2 : r < 0.93 ? 3 : 4;
@@ -682,6 +686,14 @@ function spawn(t, s, dirn = 1) {
     cool: 0,
     wob: 0,
     blink: 0,
+    merge: 0,
+    // one car in four is in a hurry, trucks never are
+    fast: ty < 3 && Math.random() < 0.26 ? 8 + Math.random() * 8 : 0,
+    far: 0,
+    foe: -9,
+    rq2: 0,
+    // how this driver changes lanes: as sharply as you do, normally, or drifting over; trucks always drift
+    pace: ty > 2 ? 1.1 : [41, 3, 1.1][(Math.random() * 3) | 0],
     nm: 0,
     side: false,
     rq: null,
@@ -691,20 +703,53 @@ function spawn(t, s, dirn = 1) {
     quick: 0,
   });
   t.gh = t.pull = t.warn = 0;
+  if (theme.wrong) {
+    if (dirn < 0) {
+      // against the flow: every car joins behind the last one, and two lanes or more always stay open
+      const own = traffic.filter((o) => o !== t && o.dir < 0),
+        last = own.reduce((m, o) => Math.max(m, o.s), s),
+        abreast = own.length && Math.random() < 0.2 && own.filter((o) => last - o.s < 12).length < 2;
+      t.s = last + (abreast ? 2 + Math.random() * 6 : (42 + Math.random() * 50) / Math.max(0.45, volume()));
+      const taken = new Set(own.filter((o) => Math.abs(o.s - t.s) < (abreast ? 30 : 24)).map((o) => o.lane)),
+        free = [0, 1, 2, 3].filter((l) => !taken.has(l));
+      t.lane = free[(Math.random() * free.length) | 0] ?? 0;
+      t.lat = laneX(t.lane);
+      t.v0 = t.v = 22 + t.fast * 0.45;
+    } else {
+      // the far carriageway runs the same way as you
+      t.far = 1;
+      t.lane = -9;
+      t.oppLane = (Math.random() * theme.lanes) | 0;
+      t.lat = world.opp + laneX(t.oppLane);
+      t.v0 = t.v = 21 + t.oppLane * 1.6 + t.fast * 0.4;
+    }
+    return true;
+  }
   if (theme.two) {
     // shared road: own lane on the left, oncoming on the right, with room between cars
     t.lane = dirn < 0 ? 1 : 0;
     t.lat = laneX(t.lane);
-    t.v0 = t.v = dirn < 0 ? 16 + Math.random() * 3 : 15.5 + Math.random() * 3;
+    t.v0 = t.v = (dirn < 0 ? 16 : 15.5) + Math.random() * 3 + t.fast * 0.5;
     t.sig = 1e9;
-    for (let k = 0; k < 12 && traffic.some((o) => o !== t && o.dir === dirn && Math.abs(o.s - t.s) < (dirn < 0 ? 110 : 150)); k++)
+    for (
+      let k = 0;
+      k < 12 &&
+      traffic.some((o) => o !== t && o.dir === dirn && Math.abs(o.s - t.s) < (dirn < 0 ? 110 : 150) / Math.max(1, volume()));
+      k++
+    )
       t.s += 60;
     return true;
   }
   if (dirn < 0) {
     t.oppLane = (Math.random() * theme.lanes) | 0;
     t.lat = world.opp + laneX(t.oppLane);
-    t.v = 22 + Math.random() * 6;
+    t.v0 = t.v = 22 + Math.random() * 6;
+    for (
+      let k = 0;
+      k < 30 && traffic.some((o) => o !== t && o.dir < 0 && o.oppLane === t.oppLane && Math.abs(o.s - t.s) < 22);
+      k++
+    )
+      t.s += 18;
     return true;
   }
   for (let k = 0; k < 8; k++) {
@@ -714,7 +759,7 @@ function spawn(t, s, dirn = 1) {
     if (ls.has(l) || (ls.size >= theme.lanes - 1 && !ls.has(l))) continue;
     t.lane = l;
     t.lat = laneX(l);
-    t.v0 = t.v = (ty > 2 ? 20 : 22) + l * 2.2 + Math.random() * 2.5;
+    t.v0 = t.v = (ty > 2 ? 20 : 22) + l * 2.2 + Math.random() * 2.5 + t.fast;
     t.sig = 3 + Math.random() * 14;
     return true;
   }
@@ -722,12 +767,29 @@ function spawn(t, s, dirn = 1) {
   t.lat = laneX(0);
   t.v0 = t.v = 21;
   t.s += 160;
+  // heavy traffic: never drop a car on top of another
+  for (let k = 0; k < 30 && traffic.some((o) => o !== t && o.dir > 0 && o.lane === 0 && Math.abs(o.s - t.s) < 18); k++) t.s += 20;
   return false;
 }
 function initTraffic(s0) {
   traffic = [];
+  const den = volume();
+  if (!den) return;
+  if (theme.wrong) {
+    for (let i = 0; i < Math.round(22 * den); i++) {
+      const t = {};
+      spawn(t, s0 + 330, -1);
+      traffic.push(t);
+    }
+    for (let i = 0; i < Math.round(16 * den); i++) {
+      const t = {};
+      spawn(t, s0 - 150 + (i / Math.round(16 * den)) * 1400, 1);
+      traffic.push(t);
+    }
+    return;
+  }
   if (theme.two) {
-    const [a, b] = theme.flow;
+    const [a, b] = theme.flow.map((n) => Math.max(1, Math.round(n * den)));
     for (let i = 0; i < a + b; i++) {
       const t = {},
         k = i < a ? i / a : (i - a) / b;
@@ -736,15 +798,16 @@ function initTraffic(s0) {
     }
     return;
   }
-  const n = Math.round(30 * theme.traffic);
+  const n = Math.round(30 * theme.traffic * den);
   for (let i = 0; i < n; i++) {
     const t = {};
     spawn(t, s0 + 170 + (i / n) * 1150 + Math.random() * 20);
     traffic.push(t);
   }
-  for (let i = 0; i < 20; i++) {
+  const far = Math.round(20 * den);
+  for (let i = 0; i < far; i++) {
     const t = {};
-    spawn(t, s0 - 100 + i * 70 + Math.random() * 30, -1);
+    spawn(t, s0 - 100 + (i * 1400) / far + Math.random() * 30, -1);
     traffic.push(t);
   }
 }
@@ -770,12 +833,73 @@ function oncoming(t, dt) {
   t.v = damp(t.v, v, t.v > v ? 2.6 : 0.8, dt);
   t.lat = damp(t.lat, laneX(1) + (bad || t.gh > 0 ? 0.55 : 0), 3, dt);
 }
+// wrong-way map: a driver who finds you in its lane brakes, honks, and may signal and move over
+const sideFree = (t, l) =>
+  l >= 0 && l < theme.lanes && !traffic.some((o) => o !== t && o.dir < 0 && o.lane === l && Math.abs(o.s - t.s) < 24);
+function dodge(t) {
+  const c = [t.lane - 1, t.lane + 1].filter((l) => sideFree(t, l) && Math.abs(laneX(l) - G.me.lat) > 1.9);
+  if (!c.length) return false;
+  const l = c[(Math.random() * c.length) | 0];
+  t.merge = Math.sign(l - t.lane);
+  t.lane = l;
+  return true;
+}
+function against(t, dt) {
+  const p = G.me,
+    d = t.s - p.s,
+    bad = d > 0 && d < 170 && Math.abs(p.lat - t.lat) < 1.8;
+  let v = t.v0;
+  if (t.gh > 0) {
+    t.gh -= dt;
+    v = 5;
+  } else if (bad) {
+    v = t.v0 * 0.7;
+    if (!t.warn && G.state === 'race') {
+      t.warn = 1;
+      if (Math.random() < 0.4) snd.horn(0.5, 1);
+      // only from far enough away that you can read it
+      if (d > 95 && Math.random() < 0.3) dodge(t);
+    }
+  }
+  if (d > 0 && d < 60 && Math.abs(p.lat - t.lat) < 1.5) t.foe = time;
+  for (const o of traffic)
+    if (o !== t && o.dir < 0 && o.lane === t.lane && o.s < t.s && t.s - o.s < o.hl + t.hl + 12) v = Math.min(v, o.v * 0.9);
+  // never close all four lanes: the last car to arrive drops back until there is a way through
+  const beside = new Set();
+  for (const o of traffic) if (o !== t && o.dir < 0 && o.lane !== t.lane && o.s <= t.s && t.s - o.s < 36) beside.add(o.lane);
+  if (beside.size >= theme.lanes - 1) v = Math.min(v, t.v0 * 0.6);
+  t.v = damp(t.v, v, t.v > v ? 2.2 : 0.9, dt);
+  const e = laneX(t.lane) - t.lat;
+  if (t.merge && Math.abs(e) < 0.15) t.merge = 0;
+  t.latV += (e * 6 - t.latV * 4.6) * dt;
+  t.lat += t.latV * dt;
+  t.yaw = -Math.atan2(t.latV, Math.max(10, t.v));
+}
 function stepTraffic(dt, ref) {
   for (const t of traffic) {
     if (t.dir < 0) {
       if (theme.two) oncoming(t, dt);
+      else if (theme.wrong) against(t, dt);
+      else {
+        // keep a gap to the car ahead on the far carriageway
+        let v = t.v0 || t.v;
+        for (const o of traffic)
+          if (o !== t && o.dir < 0 && o.oppLane === t.oppLane && o.s < t.s && t.s - o.s < o.hl + t.hl + 12)
+            v = Math.min(v, o.v * 0.96);
+        t.v = damp(t.v, v, 2, dt);
+      }
       t.s -= t.v * dt;
       if (t.s < ref - 180) spawn(t, ref + 1250 + Math.random() * 120, -1);
+      continue;
+    }
+    if (t.far) {
+      let v = t.v0;
+      for (const o of traffic)
+        if (o !== t && o.far && o.oppLane === t.oppLane && o.s > t.s && o.s - t.s < o.hl + t.hl + 12) v = Math.min(v, o.v * 0.96);
+      t.v = damp(t.v, v, 2, dt);
+      t.s += t.v * dt;
+      if (t.s < ref - 260) t.s += 1500;
+      else if (t.s > ref + 1500) t.s -= 1500;
       continue;
     }
     if (t.s < ref - 220 || t.s > ref + 1700) {
@@ -785,7 +909,13 @@ function stepTraffic(dt, ref) {
     let gap = 1e9,
       lead = null;
     for (const o of G.all)
-      if (o !== t && o.dir !== -1 && o.lane === t.lane && o.s > t.s) {
+      if (
+        o !== t &&
+        o.dir !== -1 &&
+        o.s > t.s &&
+        // a car still crossing over blocks the lane it is leaving
+        (o.lane === t.lane || (o.merge && Math.abs(o.lat - laneX(t.lane)) < o.hw + t.hw))
+      ) {
         const d = o.s - t.s - o.hl - t.hl;
         if (d < gap) {
           gap = d;
@@ -804,6 +934,8 @@ function stepTraffic(dt, ref) {
     } else t.v = damp(t.v, v, t.v > v ? 2.2 : 0.7, dt);
     t.s += t.v * dt;
     t.sig -= dt;
+    // a faster driver stuck behind someone goes looking for a way round
+    if (t.fast && lead && gap < 34 && lead.v < t.v0 - 2) t.sig = Math.min(t.sig, 0.4);
     if (t.sig < 0 && !t.blink) {
       const l = t.lane + (Math.random() < 0.5 ? -1 : 1);
       if (
@@ -812,22 +944,37 @@ function stepTraffic(dt, ref) {
         !G.all.some((o) => o !== t && o.dir !== -1 && o.lane === l && Math.abs(o.s - t.s) < 28) &&
         !(G.me.s < t.s && t.s - G.me.s < 70)
       ) {
-        t.blink = 2;
+        t.blink = t.fast ? 1.2 : 2;
         t.next = l;
-      } else t.sig = 4;
+      } else t.sig = t.fast ? 1 : 4;
     }
     if (t.blink > 0) {
       t.blink -= dt;
       if (t.blink <= 0) {
         t.blink = 0;
-        if (!G.all.some((o) => o !== t && o.dir !== -1 && o.lane === t.next && Math.abs(o.s - t.s) < 16)) t.lane = t.next;
+        if (
+          !G.all.some(
+            (o) =>
+              o !== t &&
+              o.dir !== -1 &&
+              o.lane === t.next &&
+              Math.abs(o.s - t.s) < 17 + Math.max(0, o.s > t.s ? t.v - o.v : o.v - t.v) * 1.1,
+          )
+        ) {
+          // the signal stays on until the car has settled in its new lane
+          t.merge = Math.sign(t.next - t.lane);
+          t.lane = t.next;
+        }
         t.sig = 8 + Math.random() * 16;
       }
     }
+    if (t.merge && Math.abs(laneX(t.lane) - t.lat) < 0.15 && Math.abs(t.latV) < 0.25) t.merge = 0;
     const e = laneX(t.lane) - (t.pull > 0 ? 0.6 : 0) - t.lat;
     const qk = t.quick > 0;
     if (qk) t.quick -= dt;
-    t.latV += (e * (qk ? 7 : 3) - t.latV * (qk ? 4.8 : 3.4)) * dt;
+    const pk = qk ? Math.max(7, t.pace) : t.pace;
+    t.latV += (e * pk - t.latV * 1.9 * Math.sqrt(pk)) * dt;
+    t.latV = clamp(t.latV, -t.v * 0.4, t.v * 0.4);
     t.lat += t.latV * dt;
     t.wob = damp(t.wob, 0, 1.6, dt);
     t.yaw = Math.atan2(t.latV, Math.max(10, t.v)) + Math.sin(time * 9) * t.wob;
@@ -861,9 +1008,9 @@ function drawTraffic() {
     const ti = t.ty + (t.s - G.me.s > 110 || t.s - G.me.s < -60 ? 5 : 0),
       T = TT[ti],
       i = n[ti];
-    if (i >= 26) continue;
+    if (i >= 44) continue;
     n[ti]++;
-    place(dm, t.s, t.lat, t.dir < 0 ? Math.PI : t.yaw);
+    place(dm, t.s, t.lat, t.dir < 0 ? Math.PI + t.yaw : t.yaw);
     if (t.dir < 0) dm.rotation.x *= -1;
     dm.scale.set(1, 1, 1);
     dm.updateMatrix();
@@ -1024,8 +1171,16 @@ function headOn(o, p) {
     o.nm = 2;
     o.v *= graze ? 0.6 : 0.1;
     p.v *= graze ? 0.8 : 0.22;
-    p.lane = 0;
-    p.latV = -5;
+    if (theme.wrong) {
+      // knocked aside into the neighbouring lane
+      const s = (o.lat > p.lat ? -1 : 1) * (p.lane === (o.lat > p.lat ? 0 : theme.lanes - 1) ? -1 : 1);
+      p.lane = clamp(laneOf(o.lat) + s, 0, theme.lanes - 1);
+      p.latV = 6 * Math.sign(laneX(p.lane) - p.lat || 1);
+      o.gh = 0.9;
+    } else {
+      p.lane = 0;
+      p.latV = -5;
+    }
     p.cool = graze ? 0.4 : 0.9;
     G.nos = Math.max(0, G.nos - (graze ? 0.1 : 0.35));
     hit(graze ? 0.5 : 1, o, graze ? 1 : 0);
@@ -1034,7 +1189,7 @@ function headOn(o, p) {
   else if (o.nm === 1) {
     o.nm = 2;
     // squeezing back in just ahead of it counts
-    if ((al < 2.75 || time - (p.over2 ?? -9) < 1.4) && p.v > 14 && p.cool <= 0) near(o, o.lat - p.lat);
+    if ((al < 2.75 || time - (theme.wrong ? o.foe : (p.over2 ?? -9)) < 1.4) && p.v > 14 && p.cool <= 0) near(o, o.lat - p.lat);
   }
 }
 function collide(dt) {
@@ -1044,7 +1199,7 @@ function collide(dt) {
   for (const o of G.all) {
     if (o === p) continue;
     if (o.dir === -1) {
-      if (theme.two) headOn(o, p);
+      if (theme.two || theme.wrong) headOn(o, p);
       continue;
     }
     const ds = o.s - p.s,
@@ -1093,6 +1248,39 @@ function collide(dt) {
     }
   }
 }
+function laneTime(a, l) {
+  let t = 5;
+  for (const o of G.all) {
+    if (o === a || o.far || o.s < a.s - 2 || (o.lane !== l && Math.abs(o.lat - laneX(l)) > a.hw + o.hw)) continue;
+    const g = o.s - a.s - o.hl - a.hl;
+    if (o.dir === -1) t = Math.min(t, Math.max(0, g) / (a.v + o.v + 1));
+    else if (a.v > o.v + 1 || g < 8) t = Math.min(t, g < 5 ? 1 : 0.8 + g / Math.max(3, a.v - o.v));
+  }
+  return t;
+}
+function openLane(a) {
+  let best = a.lane,
+    bt = laneTime(a, a.lane);
+  if (bt > 2.6) return best;
+  for (const d of [-1, 1]) {
+    const l = a.lane + d;
+    if (l < 0 || l >= theme.lanes) continue;
+    if (
+      G.all.some(
+        (o) => o !== a && o.dir !== -1 && !o.far && Math.abs(o.lat - laneX(l)) < 2 && Math.abs(o.s - a.s) < o.hl + a.hl + 2,
+      )
+    )
+      continue;
+    let t = laneTime(a, l);
+    // a blocked lane is still worth crossing when the one beyond it is clear
+    if (l + d >= 0 && l + d < theme.lanes && t > 1.3) t = Math.max(t, Math.min(t + 0.6, laneTime(a, l + d)));
+    if (t > 1 && t > bt + 0.35) {
+      bt = t;
+      best = l;
+    }
+  }
+  return best;
+}
 function ai(a, dt) {
   const p = G.me;
   a.think -= dt;
@@ -1130,6 +1318,20 @@ function ai(a, dt) {
         o.v *= 0.2;
         a.v *= 0.4;
         a.lane = 0;
+      }
+  } else if (theme.wrong) {
+    // seconds until something is in the way, lane by lane
+    if (a.think <= 0 && Math.abs(a.lat - laneX(a.lane)) < 0.7) {
+      a.think = 0.08 + Math.random() * 0.08;
+      a.lane = openLane(a);
+    }
+    if (laneTime(a, a.lane) < 0.7) panic = true;
+    for (const o of traffic)
+      if (o.dir < 0 && !(o.gh > 0) && Math.abs(o.s - a.s) < o.hl + a.hl && Math.abs(o.lat - a.lat) < o.hw + a.hw - 0.1) {
+        o.gh = 0.9;
+        o.v *= 0.3;
+        a.v *= 0.45;
+        a.crash = (a.crash || 0) + 1;
       }
   } else if (a.think <= 0 && Math.abs(a.lat - laneX(a.lane)) < 0.6) {
     a.think = 0.16 + Math.random() * 0.14;
@@ -1263,6 +1465,17 @@ function honk() {
       o = a;
     }
   }
+  if (theme.wrong) {
+    // the car coming at you sees the flash: it moves over if it can, or it does not
+    const t = traffic
+      .filter((q) => q.dir < 0 && q.s > p.s + 25 && q.s < p.s + 230 && Math.abs(q.lat - p.lat) < 1.6)
+      .sort((x, y) => x.s - y.s)[0];
+    if (t && !t.rq2) {
+      t.rq2 = 1;
+      toast(Math.random() < 0.7 ? (dodge(t) ? 'Moving over' : 'No room to move over') : 'Ignored you');
+    }
+    return;
+  }
   if (!o || o.fin || o.rq || o.bc > 0 || time < (o.hkT || 0)) return;
   o.hkT = time + 1.6;
   o.hkN = (o.hkN || 0) + 1;
@@ -1333,8 +1546,18 @@ function drawSignals() {
   for (const o of G.all) {
     if (o === G.me || o.dir === -1 || Math.abs(o.s - G.me.s) > 160) continue;
     if (o.bc > 0) for (const x of [-1, 1]) put(o, x * (o.hw - 0.28), 1.15, [5, 0.25, 0.1]);
-    else if (o.blink > 0 && Math.sin(time * 20) > -0.2) put(o, Math.sign(o.next - o.lane) * (o.hw - 0.2), 0.8, [4, 1.5, 0.1]);
+    else if ((o.blink > 0 || o.merge) && Math.sin(time * 20) > -0.2)
+      put(o, (o.blink > 0 ? Math.sign(o.next - o.lane) : o.merge) * (o.hw - 0.2), 0.8, [4, 1.5, 0.1]);
   }
+  // a car coming toward you signals from its front corner
+  for (const o of traffic)
+    if (o.dir === -1 && o.merge && o.s > G.me.s && o.s - G.me.s < 300 && n < 140 && Math.sin(time * 20) > -0.2) {
+      place(dm, o.s - o.hl - 0.12, o.lat + o.merge * (o.hw - 0.15), 0, 0.8);
+      dm.scale.setScalar(1.3);
+      dm.updateMatrix();
+      sig.setMatrixAt(n, dm.matrix);
+      sig.setColorAt(n++, dc.setRGB(5, 1.8, 0.1));
+    }
   // running lights are always on; add the lens glow on every car that faces the camera
   for (const o of G.all) {
     if (o === G.me) continue;
@@ -1413,6 +1636,7 @@ function step(dt) {
     p.draft = G.all.some((o) => o !== p && o.dir !== -1 && Math.abs(o.lat - p.lat) < 1 && o.s - p.s > 0 && o.s - p.s < 26);
     if (p.draft && p.v > 35) G.nos = Math.min(1, G.nos + dt * 0.035);
     drive(p, i.th, i.br, p.nosOn, dt, set.manual);
+    if (p.fin && theme.wrong && Math.abs(p.lat - laneX(p.lane)) < 0.7) p.lane = openLane(p);
     p.s += p.v * dt * Math.cos(p.yaw);
     p.lateral(dt);
     G.top = Math.max(G.top, p.v);
@@ -2025,7 +2249,7 @@ function dash(p, e, mx, pr) {
       g.stroke();
     }
     G.all
-      .filter((o) => o !== p && (o.dir !== -1 || theme.two) && o.s - p.s > -8 && o.s - p.s < 130)
+      .filter((o) => o !== p && !o.far && (o.dir !== -1 || theme.two || theme.wrong) && o.s - p.s > -8 && o.s - p.s < 130)
       .sort((a, b) => b.s - a.s)
       .forEach((o) => {
         const [x, y, k] = X(o.lat, o.s - p.s);
@@ -2773,19 +2997,27 @@ function opts() {
     ['cam', 'Camera', CAMS[set.cam]],
     ['manual', 'Gearbox', set.manual ? 'Manual' : 'Automatic'],
     ['mph', 'Speed', unit()],
+    ['traffic', 'Traffic', set.traffic],
     ['quality', 'Graphics', set.quality],
     ['vol', 'Volume', Math.round(set.vol * 100) + '%'],
   ];
-  document
-    .querySelectorAll('.opts')
-    .forEach(
-      (e) => (e.innerHTML = o.map((q) => `<button data-o="${q[0]}"><span>${q[1]}</span><b>${q[2]}</b></button>`).join('')),
-    );
+  document.querySelectorAll('.opts').forEach(
+    (e) =>
+      (e.innerHTML = o
+        // volume of traffic is set before a drive, so the pause menu leaves it out
+        .filter((q) => q[0] !== 'traffic' || e.closest('#right'))
+        .map((q) => `<button data-o="${q[0]}"><span>${q[1]}</span><b>${q[2]}</b></button>`)
+        .join('')),
+  );
 }
 function opt(k) {
   if (k === 'cam') set.cam = (set.cam + 1) % 4;
   if (k === 'manual') set.manual = !set.manual;
   if (k === 'mph') set.mph = !set.mph;
+  if (k === 'traffic') {
+    const q = Object.keys(VOL);
+    set.traffic = q[(q.indexOf(set.traffic) + 1) % q.length];
+  }
   if (k === 'quality') {
     const q = Object.keys(Q);
     set.quality = q[(q.indexOf(set.quality) + 1) % q.length];
@@ -3186,6 +3418,7 @@ window.__G = {
   start,
   toMenu,
   world: () => world,
+  theme: () => theme,
   key,
   steer,
   post,

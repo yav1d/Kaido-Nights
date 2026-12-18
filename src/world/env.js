@@ -154,6 +154,87 @@ export const THEMES = {
     grade: { lift: [0.008, 0.012, 0.016], gain: [1.02, 1, 0.97], sat: 1.04 },
     traffic: 0.2,
   },
+  gyaku: {
+    name: 'Gyakuso Expressway',
+    desc: 'Four lanes, wrong way, all of it coming at you',
+    km: 7,
+    lanes: 4,
+    // every car on your side drives toward you
+    wrong: 1,
+    lw: 3.6,
+    shL: 1.5,
+    shR: 1.5,
+    curves: [
+      [0.26, 300, 0],
+      [0.1, 140, 0.9],
+    ],
+    hills: [
+      [4, 210, 0],
+      [1.5, 95, 2],
+    ],
+    top: C(0x27306a, 0.62),
+    mid: C(0x8a5a8c, 0.72),
+    hor: C(0xff8a5c, 1.05),
+    sun: C(0xff9a70, 8),
+    sunDir: [-0.35, 0.05, -0.9],
+    cloud: C(0xc46a7e, 0.75),
+    cloudAmt: 0.46,
+    stars: 0.5,
+    fog: C(0x5c4662, 0.55),
+    fogD: 0.00115,
+    dir: C(0xff9d8a, 0.7),
+    hemi: [C(0x6a62a4), C(0x3a2422), 0.95],
+    env: 0.95,
+    lampI: 48,
+    lampC: C(0xffb468),
+    night: 1,
+    exp: 1.08,
+    bloom: 0.26,
+    grade: { lift: [0.01, 0.006, 0.02], gain: [1.05, 0.99, 1], sat: 1.1 },
+    traffic: 1,
+  },
+  tropic: {
+    name: 'Coral Cay Loop',
+    desc: 'Twisting island road between jungle and sea',
+    km: 7,
+    lanes: 3,
+    soft: 1,
+    sea: -7.5,
+    lw: 3.6,
+    shL: 1.2,
+    shR: 1.2,
+    // unrelated wavelengths, so the bends never repeat: tight esses, then long sweepers
+    curves: [
+      [0.62, 158, 0],
+      [0.36, 71, 1.1],
+      [0.17, 37, 2.4],
+      [0.3, 433, 0.5],
+    ],
+    hills: [
+      [2.8, 240, 0],
+      [1.1, 83, 1],
+    ],
+    top: C(0x1f6fc0, 0.95),
+    mid: C(0x86c4e6, 1.05),
+    hor: C(0xdff0ee, 1.15),
+    sun: C(0xfff3d6, 38),
+    sunDir: [0.62, 0.6, -0.3],
+    cloud: C(0xffffff, 1.15),
+    cloudAmt: 0.34,
+    stars: 0,
+    fog: C(0xbfdde2, 0.86),
+    fogD: 0.0008,
+    dir: C(0xfff2d8, 3.5),
+    hemi: [C(0xa8d4f2), C(0x86946a), 1],
+    env: 0.9,
+    lampI: 0,
+    lampC: C(0xffffff),
+    night: 0,
+    exp: 0.84,
+    bloom: 0.12,
+    grade: { lift: [0.004, 0.01, 0.014], gain: [1.02, 1.01, 0.98], sat: 1.1 },
+    traffic: 0.7,
+  },
 };
 export function makeSky(t) {
   const u = {
@@ -239,6 +320,22 @@ export function makeSkyline(t, id) {
             n = fbm(Math.cos(a) * (4 + l * 3) + 20, Math.sin(a) * (4 + l * 3) + l * 9 + 20, 5);
           const m = clamp((n - 0.45) * 9);
           g.lineTo(x, h - (22 - l * 5) - m * (90 - l * 26) - n * 24);
+        }
+        g.lineTo(w, h);
+        g.fill();
+      }
+      return;
+    }
+    if (id === 'tropic') {
+      // low islands across open water
+      for (let l = 0; l < 2; l++) {
+        g.fillStyle = ['rgba(120,166,186,.75)', 'rgba(70,122,118,.9)'][l];
+        g.beginPath();
+        g.moveTo(0, h);
+        for (let x = 0; x <= w; x += 5) {
+          const a = (x / w) * Math.PI * 2,
+            n = fbm(Math.cos(a) * (3 + l * 2) + 60 + l * 9, Math.sin(a) * (3 + l * 2) + 60, 5);
+          g.lineTo(x, h - Math.max(0, (n - 0.5) * (360 - l * 130)));
         }
         g.lineTo(w, h);
         g.fill();
@@ -435,6 +532,30 @@ export function textures() {
           g.fill();
         }
       }
+    }),
+  );
+  // one palm frond, stem along u, leaflets sweeping toward the tip
+  T.frond = tex(
+    canvas(512, 160, (g) => {
+      const R = rng(31);
+      for (let x = 14; x < 500; x += 4)
+        for (const d of [-1, 1]) {
+          const k = x / 500,
+            l = 76 * Math.min(1, k * 5) * Math.sqrt(Math.max(0, 1 - k ** 3)),
+            v = 0.7 + R() * 0.5;
+          g.strokeStyle = `rgb(${96 * v},${142 * v},${62 * v})`;
+          g.lineWidth = 4.2;
+          g.beginPath();
+          g.moveTo(x, 80);
+          g.quadraticCurveTo(x + l * 0.35, 80 + d * l * 0.6, x + l * 0.62, 80 + d * l);
+          g.stroke();
+        }
+      g.strokeStyle = '#a3a35c';
+      g.lineWidth = 6;
+      g.beginPath();
+      g.moveTo(0, 80);
+      g.lineTo(500, 80);
+      g.stroke();
     }),
   );
   T.leaf = tex(
