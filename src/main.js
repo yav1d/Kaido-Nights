@@ -68,6 +68,7 @@ const Q = {
 const cv = $('gl'),
   R = new THREE.WebGLRenderer({ canvas: cv, antialias: false, powerPreference: 'high-performance', stencil: false });
 R.setPixelRatio(1);
+let cabinFill = 0.5;
 R.toneMapping = THREE.NoToneMapping;
 R.outputColorSpace = THREE.LinearSRGBColorSpace;
 R.shadowMap.enabled = true;
@@ -150,7 +151,7 @@ function loadTrack(id) {
   envRT = makeEnv(R, theme);
   scene.environment = envRT.texture;
   scene.environmentIntensity = theme.env;
-  FILL.value = theme.night ? 0.1 : id === 'sunset' ? 0.34 : 0.62;
+  cabinFill = theme.night ? 0.1 : id === 'sunset' ? 0.34 : 0.62;
   scene.fog = new THREE.FogExp2(theme.fog, theme.fogD);
   sun.color.copy(theme.dir);
   sun.intensity = 1;
@@ -187,12 +188,19 @@ const radial = new THREE.CanvasTexture(
   }),
 );
 const blobT = new THREE.CanvasTexture(
-  canvas(64, 128, (g) => {
+  canvas(128, 256, (g) => {
     g.fillStyle = '#000';
-    g.fillRect(0, 0, 64, 128);
-    g.filter = 'blur(7px)';
+    g.fillRect(0, 0, 128, 256);
+    // soft spill around the car, a dark core under the floor, and a tight patch under each tyre
+    g.filter = 'blur(13px)';
+    g.fillStyle = '#b4b4b4';
+    g.fillRect(25, 29, 78, 198);
+    g.filter = 'blur(6px)';
+    g.fillStyle = 'rgba(255,255,255,.75)';
+    g.fillRect(31, 38, 66, 180);
+    g.filter = 'blur(3px)';
     g.fillStyle = '#fff';
-    g.fillRect(13, 15, 38, 98);
+    for (const x of [-37, 37]) for (const y of [-54, 54]) g.fillRect(64 + x - 8, 128 + y - 13, 16, 26);
   }),
 );
 const NI = 90,
@@ -203,7 +211,7 @@ const blobs = new THREE.InstancedMesh(
     color: 0,
     alphaMap: blobT,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.92,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -3,
@@ -1413,6 +1421,8 @@ function camera(dt) {
 }
 function inside(on) {
   const u = G.me.u;
+  // from outside, the cabin should read as a dark space behind the glass
+  FILL.value = cabinFill * (on ? 1 : 0.3);
   if (!u.interior) return;
   u.interior.visible = on || G.state === 'menu';
   u.driver.visible = !on;

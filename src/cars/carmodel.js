@@ -139,12 +139,12 @@ export const M = {
   bucket: std({ color: 0x0b0c0e, roughness: 0.5, metalness: 0.35 }),
   chrome: std({ color: 0xd5d8db, roughness: 0.12, metalness: 1 }),
   steel: std({ color: 0x8b8e92, roughness: 0.32, metalness: 1 }),
-  tire: std({ color: 0x0c0d0e, roughness: 0.9 }),
+  tire: std({ color: 0x17181b, roughness: 0.68 }),
   disc: std({ color: 0x77797c, roughness: 0.38, metalness: 1 }),
   caliper: phy({ color: 0xb31218, roughness: 0.35, clearcoat: 0.8 }),
-  interior: std({ color: 0x1b1d20, roughness: 0.8, emissive: 0x0a0c10, emissiveIntensity: 0.7 }),
+  interior: std({ color: 0x141518, roughness: 0.88, emissive: 0x050608, emissiveIntensity: 0.12 }),
   inner: std({ color: 0x151618, roughness: 0.95, side: THREE.BackSide }),
-  seat: std({ color: 0x26282c, roughness: 0.8, emissive: 0x1b1f25, emissiveIntensity: 0.6 }),
+  seat: std({ color: 0x1b1d20, roughness: 0.85, emissive: 0x08090c, emissiveIntensity: 0.12 }),
   red: std({ color: 0x8d1218, roughness: 0.7 }),
   accent: std({ color: 0xd80f18, roughness: 0.5, envMapIntensity: 0.5, emissive: 0x5a0406, emissiveIntensity: 0.5 }),
 };
@@ -233,7 +233,7 @@ class Bag {
 
 // wheel parts share two vertex-coloured materials so a wheel costs three draw calls
 const WM = std({ vertexColors: true, metalness: 0.8, roughness: 0.3, envMapIntensity: 0.8, side: THREE.DoubleSide }),
-  WD = std({ vertexColors: true, metalness: 0, roughness: 0.86 });
+  WD = std({ vertexColors: true, metalness: 0, roughness: 0.68, envMapIntensity: 0.6 });
 const LD = std({ vertexColors: true, roughness: 0.42, metalness: 0.1 });
 function tintGeo(g, mat) {
   g.deleteAttribute('uv');
@@ -332,14 +332,22 @@ export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
       [rr - 0.004, h * 0.86],
     ]),
   );
-  const rim = std({ color, roughness: 0.25, metalness: 0.85, side: THREE.DoubleSide });
+  const rim = std({ color, roughness: 0.25, metalness: 0.85, side: THREE.DoubleSide }),
+    // the barrel sits in shadow behind the spokes
+    barrel = std({ color: new THREE.Color(color).multiplyScalar(0.3), metalness: 0.85 });
   b.add(
-    rim,
+    barrel,
     L([
       [rr - 0.004, -h * 0.86],
       [rr - 0.035, -h * 0.6],
       [rr - 0.04, h * 0.3],
       [rr - 0.022, h * 0.66],
+      [rr - 0.014, h * 0.84],
+    ]),
+  );
+  b.add(
+    rim,
+    L([
       [rr - 0.014, h * 0.84],
       [rr + 0.006, h * 0.9],
       [rr + 0.006, h * 0.82],
@@ -589,7 +597,7 @@ function carve(c, res) {
         Math.max(L - d - 0.5, Math.hypot(Math.max(0, x - q + 0.03), Math.max(0, Math.abs(yy - y) - 0.085)) - 0.03),
       );
     }
-    const w = res > 0.8 ? 0.0032 : 0.0045,
+    const w = res > 0.8 ? 0.0028 : 0.0045,
       yS = sh.belt;
     // a shut line is the strip between two exact cuts, so it never breaks up however coarse the mesh is
     const G = (line, area) => {
@@ -959,9 +967,9 @@ export function setWheels(u, rim, color, cal) {
   }
 }
 export const FINISH = {
-  gloss: ['Gloss', 0.55, 0.24, 1, 0.015],
-  metallic: ['Metallic', 0.85, 0.3, 1, 0.02],
-  satin: ['Satin', 0.35, 0.5, 0.35, 0.42],
+  gloss: ['Gloss', 0.25, 0.28, 1, 0.03],
+  metallic: ['Metallic', 0.64, 0.32, 1, 0.03],
+  satin: ['Satin', 0.35, 0.44, 0.35, 0.38],
   matte: ['Matte', 0.05, 0.8, 0, 0],
   chrome: ['Chrome', 1, 0.07, 1, 0.01],
 };
@@ -1223,7 +1231,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
         if (y < sh.bot(zz + L / 2) + 0.0) continue;
         pts.push([s * (sh.sideX(zz, y) + 0.002), y, zz]);
       }
-      b.add(paint, tube(pts, 0.0075, 72, 8));
+      b.add(paint, tube(pts, 0.0045, 72, 8));
       const well = new THREE.CylinderGeometry(Ra + 0.004, Ra + 0.004, 0.42, 40, 1, true, -0.2, Math.PI + 0.4);
       b.add(M.inner, tf(well, s * (W - 0.25), c.wheelR, z, 0, 0, Math.PI / 2));
       b.add(M.void, tf(new THREE.CircleGeometry(Ra, 32, -0.2, Math.PI + 0.4), s * (W - 0.45), c.wheelR, z, 0, (s * Math.PI) / 2));

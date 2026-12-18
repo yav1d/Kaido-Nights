@@ -153,6 +153,7 @@ export const CARS = [
   },
   {
     id: 'sylph',
+    finish: 'metallic',
     name: 'Sylph 200K',
     tag: 'Lightweight rear-drive coupe',
     color: '#b9bec4',
@@ -869,6 +870,7 @@ export const CARS = [
   },
   {
     id: 'norra',
+    finish: 'metallic',
     archGap: 0.052,
     plate: 'nl',
     name: 'Norra 30',
@@ -2044,6 +2046,7 @@ export const CARS = [
   },
   {
     id: 'hayate',
+    finish: 'metallic',
     plate: 'jp',
     name: 'Hayate R4 Spec-N',
     tag: 'Boxy twin-turbo straight-six icon, all-wheel drive',
