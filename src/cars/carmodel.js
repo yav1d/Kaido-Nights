@@ -536,6 +536,9 @@ function carve(c, res) {
     Math.max((7.92 - m - v) * 0.08, c.cowl + 0.05 - m * 0.08 - d, d - (c.roofF - 0.015 + m * 0.08));
   const rear = (m) => (x, y, z, v, d) =>
     Math.max((7.95 - m - v) * 0.08, c.roofR + 0.03 - m * 0.08 - d, d - (c.deck - 0.02 + m * 0.08));
+  // edge of a bowed screen, and the pillar kept between it and the side window
+  const edge = (d) => Math.min(sh.house(d) - 0.02, sh.xr(d) - 0.06 + 0.2 * smooth(1.6, c.screen[1] - 0.1, d)),
+    post = (d, x, m) => (c.screen ? edge(d) + 0.065 - m * 0.1 - 0.4 * smooth(c.roofF, c.roofF + 0.12, d) - x : -1);
   const [qa, qb, sl] = c.qw,
     side = (m) => (x, y, z, v, d) => {
       const g = sh.top(d) - sh.belt(d);
@@ -547,6 +550,7 @@ function carve(c, res) {
           ? d - qb - m * 0.08 + c.qRound * (1 - Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs((v - 6.35) / 0.98)) ** 2)))
           : d - (qb + m * 0.08 - (y - sh.belt(qb)) * sl),
         0.09 - m * 0.08 - g,
+        post(d, x, m),
       );
     };
   const bp = c.door.slice(1, c.four ? 3 : 2).map((q) => q + 0.0),
@@ -565,10 +569,39 @@ function carve(c, res) {
     body = rest;
   }
   if (c.open) {
-    take('_', (x, y, z, v, d) => Math.max((5.62 - v) * 0.06, c.roofF + 0.07 - d, d - c.roofR));
+    // the roof panel and the raised windows are cut away as their own parts, so the garage can put them back
+    const sd = side(0.1);
+    take('top', (x, y, z, v, d) =>
+      Math.min(Math.max((5.62 - v) * 0.06, c.roofF + 0.07 - d, d - c.roofR), Math.max(sd(x, y, z, v, d), d - c.roofR)),
+    );
+    const rest = body;
+    body = p.top;
+    take('topGlass', side(0));
+    // painted rails either side of the carbon panel
+    if (c.house) take('topPaint', (x, y, z, v, d) => sh.xr(d) - 0.1 - x);
+    p.top = body;
+    body = rest;
     take('_', side(0.1));
-    take('wind', dash(0));
-    take('trim', dash(0.13));
+    if (c.screen) {
+      const [a, , , e] = c.screen,
+        q = [[-1, a + 0.015]];
+      for (let i = 0; i <= 44; i++) {
+        const d = lerp(a + 0.015, e, (i / 44) ** 1.8);
+        q.push([edge(d), d]);
+      }
+      q.push([-1, e]);
+      const up = (v) => (5 - v) * 0.1;
+      take('wind', (x, y, z, v, d) => Math.max(sdPoly(q, x, d), up(v)));
+      take('trim', (x, y, z, v, d) => Math.max(sdPoly(q, x, d) - 0.022, up(v)));
+      take('carbon', (x, y, z, v, d) => Math.max(x - sh.xr(d) + 0.1, e - d, d - c.roofF - 0.08, up(v)));
+      take('glass', (x, y, z, v, d) => Math.max(sdPoly(c.engGlass, x, d), up(v)));
+      take('trim', (x, y, z, v, d) => Math.max(sdPoly(c.engGlass, x, d) - 0.02, up(v)));
+      take('trim', (x, y, z, v, d) => Math.max(sdPoly(c.quarter, d, y) - 0.008, (5.5 - v) * 0.1));
+      take('void', (x, y, z, v, d) => Math.max(sdPoly(c.topIntake, x, d) - 0.008, (4 - v) * 0.1));
+    } else {
+      take('wind', dash(0));
+      take('trim', dash(0.13));
+    }
   } else {
     take('trim', (x, y, z, v, d) => Math.max(pillar(x, y, z, v, d), side(0.12)(x, y, z, v, d)));
     take('glass', side(0));
@@ -592,7 +625,7 @@ function carve(c, res) {
     if (!c.spine) take('trim', rear(0.13));
     if (c.canopy) take('trim', (x, y, z, v, d) => Math.max((5.25 - v) * 0.06, c.door[1] - 0.06 - d, d - c.canopy[1]));
   }
-  take('trim', (x, y, z, v, d) => Math.max(c.cowl - 0.07 - d, d - c.cowl - 0.05, (6.6 - v) * 0.1));
+  if (!c.screen) take('trim', (x, y, z, v, d) => Math.max(c.cowl - 0.07 - d, d - c.cowl - 0.05, (6.6 - v) * 0.1));
   // blacked-out screen pillars, so the glass reads as one wraparound visor
   if (c.visor)
     take('trim', (x, y, z, v, d) => Math.max((5.65 - v) * 0.06, (v - 8) * 0.08, c.cowl + 0.08 - d, d - c.roofF - 0.07));
@@ -617,8 +650,16 @@ function carve(c, res) {
     take('trim', (x, y, z, v, d) =>
       Math.max(c.sill[0] - y, y - c.sill[1], c.door[0] + 0.02 - d, d - c.door[1] - 0.25, (v - 5) * 0.1),
     );
-  for (const [x0, y0, r] of c.headR || [])
-    take('head', (x, y, z, v, d) => Math.max(d - 1.1, Math.hypot((x - x0) * 1.05, y - y0) - r));
+  for (const [x0, y0, r, ry] of c.headR || []) {
+    // a fourth number makes the lamp a tall oval
+    const q = (g) => (x, y, z, v, d) =>
+      Math.max(
+        d - 1.1,
+        ry ? (Math.hypot((x - x0 - (y - y0) * 0.09) / r, (y - y0) / ry) - 1) * r - g : Math.hypot((x - x0) * 1.05, y - y0) - r,
+      );
+    take('head', q(0));
+    if (ry && hi) take('trim', q(0.011));
+  }
   if (c.head) take('head', reg(c.head, c.headD));
   if (c.head && hi) take('trim', reg(c.head, c.headD, true, 0.014));
   for (const q of c.intake || []) {
@@ -639,14 +680,21 @@ function carve(c, res) {
   if (c.tailPoly && hi) take('trim', reg(c.tailPoly, 0.5, false, 0.015));
   if (c.tailStrip) take('strip', reg(c.tailStrip, 0.4, false, 0.003));
   if (c.pill) {
-    take('trim', reg(c.pill, 0.8, false, 0.008));
+    take(c.pillCarbon ? 'carbon' : 'trim', reg(c.pill, c.pillCarbon ? 0.3 : 0.8, false, 0.008));
   } else if (c.rounds)
     for (const [x0, y0, r] of c.rounds) take('void', (x, y, z, v, d) => Math.max(L - d - 0.4, Math.hypot(x - x0, y - y0) - r));
   if (c.void) take('void', reg(c.void, 0.4, false));
+  if (c.rearCarb) take('carbon', reg(c.rearCarb, 0.45, false));
   if (c.spine) take('trim', (x, y, z, v, d) => Math.max(sdPoly(c.spine, x, d), (6 - v) * 0.1));
+  if (c.hoodDuct) {
+    const f = (x, y, z, v, d) => Math.max(sdPoly(c.hoodDuct, x, d) - 0.01, (5 - v) * 0.1);
+    take('duct', f);
+    p.ductCut = [f];
+  }
   for (const q of c.hoodDark || []) take('trim', (x, y, z, v, d) => Math.max(sdPoly(q, x, d) - 0.006, (6 - v) * 0.1));
   for (const q of c.vents || []) take('void', (x, y, z, v, d) => Math.max(sdPoly(q, x, d) - 0.01, (6 - v) * 0.1));
-  if (c.roofTrim) take('carbon', (x, y, z, v, d) => Math.max((7.85 - v) * 0.08, c.roofF - 0.03 - d, d - c.roofR - 0.1));
+  if (c.roofTrim && !c.open)
+    take('carbon', (x, y, z, v, d) => Math.max((7.85 - v) * 0.08, c.roofF - 0.03 - d, d - c.roofR - 0.1));
   if (c.glassRoof) take('glass', (x, y, z, v, d) => Math.max((7.95 - v) * 0.08, c.roofF + 0.02 - d, d - c.roofR + 0.02));
   if (c.roofBlack) take('trim', (x, y, z, v, d) => Math.max((7.3 - v) * 0.08, c.roofF - 0.03 - d, d - c.roofR - 0.1));
   if (c.louvre) {
@@ -657,6 +705,7 @@ function carve(c, res) {
     );
   }
   if (c.side) take('void', (x, y, z, v, d) => Math.max(sdPoly(c.side, d, y) - 0.02, (v - 5) * 0.1));
+  if (c.side2) take('void', (x, y, z, v, d) => Math.max(sdPoly(c.side2, d, y), (v - 5) * 0.1));
   for (const q of c.carb || []) take('carbon', (x, y, z, v, d) => Math.max(sdPoly(q, d, y), (v - 5) * 0.1));
   if (hi) {
     take('trim', (x, y, z, v, d) => Math.max(L - d - 0.4, y - (c.wing === 'active' ? 0.4 : 0.33) + (L - d) * 0.3));
@@ -709,10 +758,21 @@ function carve(c, res) {
       (x, y, z, v, d) => Math.max(x - hx(0.2), (5 - v) * 0.1),
     );
     const tx = c.hw * 0.78;
-    G(
-      (x) => x - tx,
-      (x, y, z, v, d) => Math.max(c.deck + 0.03 - d, (5.3 - v) * 0.1),
-    );
+    if (c.house) {
+      // active flaps in the tail
+      G(
+        (x, y, z, v, d) => d - L + 0.22,
+        (x, y, z, v) => Math.max(0.2 - x, x - 0.72, (4 - v) * 0.1),
+      );
+      G(
+        (x) => x - 0.72,
+        (x, y, z, v, d) => Math.max(L - 0.22 - d, (4 - v) * 0.1),
+      );
+    } else
+      G(
+        (x) => x - tx,
+        (x, y, z, v, d) => Math.max(c.deck + 0.03 - d, (5.3 - v) * 0.1),
+      );
     G(
       (x, y) => y - 0.62,
       (x, y, z, v, d) => Math.max(c.ra + 0.4 - d, 0.6 - x),
@@ -1169,6 +1229,11 @@ const wipe = (g) => {
   g.traverse((o) => o.geometry?.dispose());
   g.clear();
 };
+// lift-off roof, on the cars that have one
+export function setRoof(u, on) {
+  if (u.topG) u.topG.visible = !!on;
+  if (u.humpG) u.humpG.visible = !on;
+}
 export function setWing(u, kind) {
   wipe(u.wingG);
   const b = new Bag();
@@ -1236,12 +1301,39 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   keep = new Set([paint, tail, tail2, M.glass, M.wind, M.lens, M.inner, headMat]);
   b.add(paint, toGeo(p.paint));
   const K = lite ? null : cabinMats(c, sh.top(c.cowl));
-  if (!lite) b.add(K.liner, toGeo(cabinSkin(p.paint.concat(p.trim || []), c), { off: -0.018 }));
+  if (!lite) b.add(K.liner, toGeo(cabinSkin(p.paint.concat(p.trim || [], (c.house && p.carbon) || []), c), { off: -0.018 }));
   const add = (m, k, o) => p[k] && b.add(m, toGeo(p[k], o));
   add(M.gloss, 'trim');
   add(M.void, 'gap', { off: -0.003 });
   add(M.void, 'void', { off: lite ? -0.015 : -0.032 });
   if (!lite && p.void) b.add(M.matte, toWalls(p.void, 0.032, p.cuts));
+  if (p.duct) {
+    // bonnet ducts: painted lip with real thickness, then a deep dark shaft
+    b.add(M.void, toGeo(p.duct, { off: lite ? -0.02 : -0.085 }));
+    if (!lite) {
+      b.add(paint, toWalls(p.duct, 0.016, p.ductCut));
+      b.add(M.matte, toWalls(p.duct, 0.085, p.ductCut, 0.016));
+      // blades running the length of the duct, each tipped forward
+      const [A, B, C, D] = c.hoodDuct,
+        P = [],
+        n = 14;
+      const at = (t, w, dn) => {
+        const x = lerp(lerp(A[0], B[0], t), lerp(D[0], C[0], t), w),
+          d = lerp(lerp(A[1], B[1], t), lerp(D[1], C[1], t), w);
+        return [x, castY(sh.tris, x, d - L / 2) - dn, d - L / 2];
+      };
+      for (const w of [0.12, 0.42, 0.72])
+        for (let i = 0; i < n; i++) {
+          const [t, u] = [i / n, (i + 1) / n],
+            q = [at(t, w, 0.042), at(u, w, 0.042), at(u, w + 0.2, 0.017), at(t, w + 0.2, 0.017)];
+          for (const s of [1, -1]) for (const k of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) P.push(q[k][0] * s, q[k][1], q[k][2]);
+        }
+      const bl = new THREE.BufferGeometry();
+      bl.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+      bl.computeVertexNormals();
+      b.add(M.gloss, bl);
+    }
+  }
   // bonnet as its own panel, so the garage can fit a carbon one
   let hood = null;
   if (p.hood) {
@@ -1252,12 +1344,16 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   if (!lite && p.top) {
     topG = new THREE.Group();
     const tb = new Bag();
-    tb.add(paint, toGeo(p.top));
-    tb.add(M.gloss, toGeo(p.topTrim));
+    tb.add(c.roofTrim ? M.carbon : paint, toGeo(p.top));
+    if (p.topTrim) tb.add(M.gloss, toGeo(p.topTrim));
+    if (p.topPaint) tb.add(paint, toGeo(p.topPaint));
     tb.add(pane, toGeo(p.topGlass));
-    tb.add(K.liner, toGeo(p.top.concat(p.topTrim), { off: -0.018 }));
+    tb.add(K.liner, toGeo(p.top.concat(p.topTrim || [], p.topPaint || []), { off: -0.018 }));
     tb.meshes(topG, false);
+    topG.visible = false;
     g.add(topG);
+  }
+  if (topG && c.targa) {
     // painted hoop behind the seats: a wall closes it off from the engine, a carbon lip finishes the edge
     const pts = [];
     for (let v = 5.5; v <= 10; v += 0.1) pts.push(sh.point(c.targa, v, 1));
@@ -1441,6 +1537,9 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     }
     b.add(M.chrome, tube(pts, 0.007, 40, 8));
   }
+  // fairings behind the seats; on a car with a lift-off coupe roof they make way for it
+  let humpG = null;
+  const hb = c.house && !lite ? new Bag() : b;
   if (c.humps)
     for (const s of [-1, 1]) {
       const P = [],
@@ -1448,13 +1547,23 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
         n = 30,
         m = 16,
         at = (t) => {
-          const d = lerp(c.roofR - 0.1, c.L - 0.42, t);
+          const d = lerp(c.roofR - (c.humpH ? 0 : 0.1), c.L - 0.42, t);
+          if (c.house) {
+            const e = lerp(c.roofR, 3.3, t);
+            return {
+              d: e,
+              x: lerp(0.36, 0.16, t),
+              w: lerp(0.15, 0.03, t ** 0.8),
+              y: sh.top(e) - 0.05,
+              h: lerp(0.125, 0.03, t ** 0.7),
+            };
+          }
           return {
             d,
             x: lerp(0.37, 0.1, t ** 0.85),
             w: lerp(0.21, 0.035, t ** 0.8),
             y: sh.top(d) - 0.05,
-            h: lerp(0.2, 0.05, t ** 0.7),
+            h: lerp(c.humpH || 0.2, 0.05, t ** 0.7),
           };
         };
       for (let i = 0; i <= n; i++) {
@@ -1474,19 +1583,36 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
       g0.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
       g0.setIndex(I);
       g0.computeVertexNormals();
-      b.add(paint, g0);
+      hb.add(paint, g0);
       const q = at(0),
         hoop = [];
       for (let j = 0; j <= 20; j++) {
         const a = (j / 20) * Math.PI;
         hoop.push([s * q.x + Math.cos(a) * q.w, q.y + Math.sin(a) * q.h, q.d - L / 2]);
       }
-      b.add(M.chrome, tube(hoop, 0.014, 30, 8));
+      hb.add(c.roofTrim ? M.carbon : M.chrome, tube(hoop, 0.014, 30, 8));
       const cap = new THREE.CircleGeometry(1, 24, 0, Math.PI);
       cap.scale(q.w, q.h, 1);
       cap.rotateY(Math.PI);
-      b.add(M.void, tf(cap, s * q.x, q.y, q.d - L / 2 + 0.03));
+      hb.add(M.void, tf(cap, s * q.x, q.y, q.d - L / 2 + 0.03));
     }
+  if (hb !== b) {
+    humpG = hb.meshes(new THREE.Group(), false);
+    g.add(humpG);
+  }
+  if (c.engGlass && !lite) {
+    // engine under its glass: dark bay, two silver plenums and their runners
+    const z0 = c.roofR - L / 2;
+    b.add(M.matte, tf(new THREE.PlaneGeometry(1.0, 1.15).rotateX(-Math.PI / 2), 0, 0.66, z0 + 0.6));
+    for (const s of [-1, 1]) {
+      b.add(M.steel, tf(new THREE.CapsuleGeometry(0.05, 0.42, 6, 16).rotateX(Math.PI / 2), s * 0.1, 0.83, z0 + 0.38));
+      for (let i = 0; i < 6; i++)
+        b.add(
+          M.chrome,
+          tf(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 12).rotateZ(s * 1.0), s * 0.2, 0.79, z0 + 0.18 + i * 0.08),
+        );
+    }
+  }
   // tail lamps
   if (c.rounds)
     for (const [x, y, r, warm] of c.rounds) {
@@ -1496,6 +1622,22 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
         const m = warm === 'white' ? M.reverse : warm === 'amber' ? M.amber : tail;
         for (const s of [-1, 1]) {
           b.add(M.gloss, orient(new THREE.CircleGeometry(r, 32), h, s * x, y, 0.004));
+          if (warm === 'led') {
+            // red halo round a clear centre, in a polished bezel
+            b.add(M.chrome, orient(new THREE.TorusGeometry(r * 1.02, 0.005, 8, 40), h, s * x, y, 0.006));
+            b.add(tail, orient(new THREE.TorusGeometry(r * 0.79, r * 0.15, 8, 44), h, s * x, y, 0.005));
+            b.add(
+              M.reverse,
+              orient(
+                new THREE.SphereGeometry(r * 0.64, 24, 10, 0, 6.3, 0, 1.3).rotateX(Math.PI / 2).scale(1, 1, 0.25),
+                h,
+                s * x,
+                y,
+                0.003,
+              ),
+            );
+            continue;
+          }
           if (warm === 'ring') {
             // a bright ring around a dim red lens
             b.add(M.ember, orient(new THREE.CircleGeometry(r * 0.8, 32), h, s * x, y, 0.005));
@@ -1741,6 +1883,24 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     b.add(M.carbon, q);
   }
+  if (c.rearFrame)
+    for (const s of [-1, 1]) {
+      const pts = [];
+      for (let i = 0; i < c.rearFrame.length; i++) {
+        const [x, y] = c.rearFrame[i],
+          h = Rr(x, y);
+        if (h && h.z > 0) pts.push([s * x, y, h.z + 0.012]);
+      }
+      if (pts.length > 3) b.add(M.carbon, tube(pts, 0.017, 70, 10));
+    }
+  if (c.blade2) {
+    const [d, y] = c.blade2,
+      z = d - L / 2;
+    for (const s of [-1, 1]) {
+      const q = new THREE.SphereGeometry(1, 20, 12).scale(0.012, 0.016, 0.11);
+      b.add(M.chrome, tf(q, s * (sh.sideX(z, y) + 0.012), y, z));
+    }
+  }
   // small lamps beside the rear plate
   for (const [x, k] of c.rearLamps || []) {
     const y = (c.plateY || 0.44) + 0.045,
@@ -1853,11 +2013,12 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
       b.add(M.void, box(0.004, 0.034, 0.11, s * (sh.sideX(z, hy) + 0.001), hy - 0.004, z + 0.004));
     }
     if (c.leaf) {
-      const z0 = 1.2 - L / 2,
+      const z0 = (c.leafD || 1.2) - L / 2,
+        skin = c.capBlack ? M.carbon : paint,
         bx = W * 0.84,
-        yb0 = sh.belt(1.2) + 0.0;
+        yb0 = sh.belt(c.leafD || 1.2);
       b.add(
-        paint,
+        skin,
         tube(
           [
             [s * bx, yb0, z0],
@@ -1878,7 +2039,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
         a.setXYZ(i, x * 0.125, a.getY(i) * 0.05 * k, Math.min(a.getZ(i), 0.3) * 0.07 * k);
       }
       lf.computeVertexNormals();
-      b.add(paint, tf(s < 0 ? lf.rotateY(0).scale(-1, 1, 1) && flipG(lf) : lf, s * (bx + 0.25), yb0 + 0.19, z0 - 0.02));
+      b.add(skin, tf(s < 0 ? lf.rotateY(0).scale(-1, 1, 1) && flipG(lf) : lf, s * (bx + 0.25), yb0 + 0.19, z0 - 0.02));
       glass(new THREE.CircleGeometry(1, 28).scale(0.108, 0.041, 1), s, s * (bx + 0.247), yb0 + 0.19, z0 + 0.006, 0);
       continue;
     }
@@ -1903,7 +2064,17 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     b.add(M.gloss, rbox(0.14, 0.022, 0.05, 0.008, s * (mx - 0.1), my - 0.055, mz + 0.0, 0, 0, s * 0.35));
   }
   const wy = (d) => sh.top(d);
-  for (const x of [-0.5, 0.12]) {
+  if (c.screen) {
+    // one long arm pivoting at the tip of the bowed screen, and a silver crest just ahead of it
+    const on = (x, d, o) => [x, castY(all, x, d - L / 2) + o, d - L / 2],
+      a = c.screen[0],
+      arm = [];
+    for (let i = 0; i <= 10; i++) arm.push(on(lerp(0.02, -0.56, i / 10), a + 0.02 + 0.5 * (i / 10) ** 1.5, i ? 0.014 : 0.024));
+    b.add(M.black, tube(arm, 0.007, 24, 6));
+    const [, y, z] = on(0, a - 0.07, 0);
+    b.add(M.chrome, tf(new THREE.SphereGeometry(1, 24, 12).scale(0.045, 0.012, 0.085), 0, y, z, 0.12));
+  }
+  for (const x of c.screen ? [] : [-0.5, 0.12]) {
     const a = [x, wy(c.cowl + 0.05) + 0.012, c.cowl + 0.05 - L / 2],
       e = [x + 0.5, wy(c.cowl + 0.16) + 0.004, c.cowl + 0.16 - L / 2];
     b.add(M.black, tube([a, [lerp(a[0], e[0], 0.5), lerp(a[1], e[1], 0.5) + 0.012, lerp(a[2], e[2], 0.5)], e], 0.006, 10, 5));
@@ -2419,7 +2590,8 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   // lowest point of the roof above a seat part
   const lid = (x, z, hw) => {
       let m = 9;
-      if (!c.open) for (const i of [-1, 0, 1]) for (const k of [-0.1, 0, 0.08]) m = Math.min(m, castY(all, x + i * hw, z + k));
+      // open cars count too: their roof can be put back on
+      for (const i of [-1, 0, 1]) for (const k of [-0.1, 0, 0.08]) m = Math.min(m, castY(all, x + i * hw, z + k));
       return m;
     },
     seat = (x, z) => {
@@ -2628,6 +2800,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     K,
     pops,
     topG,
+    humpG,
     hood,
     carbonM: M.carbon,
     paint,

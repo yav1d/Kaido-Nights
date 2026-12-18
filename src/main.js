@@ -8,6 +8,7 @@ import { PLATES, drawPlate, cleanText } from './cars/plates.js';
 import {
   headMat,
   setPlate,
+  setRoof,
   setWing,
   setWheels,
   setFinish,
@@ -412,7 +413,7 @@ function outfit(u, c) {
     K.lum?.color.set(m.lum || u.K0[2]).multiplyScalar(0.85);
   }
   setFinish(u, m.fin || c.finish);
-  if (u.topG) u.topG.visible = m.top === 'on';
+  setRoof(u, m.top === 'on');
   if (u.hood) u.hood.material = m.hood === 'carbon' ? u.carbonM : u.paint;
   u.pane.opacity = TINT[m.tint ?? 1][1];
   u.ride = RIDE[m.ride || 0][1] * (c.archGap ?? 0.038);
@@ -2855,7 +2856,7 @@ function renderGarage() {
             m.hood || '',
           )
         : '') +
-      (c.targa
+      (c.targa || c.open
         ? picks(
             'Roof',
             'top',

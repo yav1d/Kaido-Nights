@@ -20,12 +20,24 @@ export function makeShell(c, res = 1) {
   const ease = (d, r, k) =>
     d >= r ? 1 : fold ? 1 - k * (1 - d / r) : d >= r ? 1 : 1 - k * (1 - Math.sqrt(Math.max(0, 1 - (1 - d / r) ** 2)));
   const N = 11;
+  // teardrop glasshouse standing inboard of the shoulders: half width of its base at station d
+  const hl = c.house && rline(c.house),
+    vl = c.house && rline(c.valley),
+    house =
+      hl &&
+      ((d) => {
+        const [a, e, w] = c.screen;
+        return d <= a ? 0 : d < e ? w * Math.sqrt(1 - ((e - d) / (e - a)) ** 2) : hl(d);
+      });
   function section(d) {
     const yB = bot(d),
       yS = belt(d),
       yT = Math.max(top(d), yS + 0.012),
       W = wid(d);
-    const xR = Math.min(xr(d), W * 0.9),
+    const hs = house && house(d),
+      hk = house ? smooth(c.screen[0] - 0.1, c.screen[0] + 0.06, d) : 0,
+      xq = Math.min(xr(d), W * 0.9),
+      xR = hk ? lerp(xq, Math.min(xq, hs * 0.8), hk) : xq,
       cr = Math.min(0.035 + 0.02 * (c.crown || 1), (yT - yS) * 0.5),
       yR = yT - cr,
       H = yS - yB,
@@ -49,6 +61,10 @@ export function makeShell(c, res = 1) {
     const sx = lerp(w5, xR, lerp(0.33, 0.16, cabin));
     p.push([sx, yS + lerp(0.36 * G, 0.05 * G + 0.012, cabin)]);
     p.push([lerp(w5, xR, lerp(0.7, 0.86, cabin)), yS + lerp(0.76, 0.84, cabin) * G]);
+    if (hk) {
+      p[6] = [lerp(p[6][0], hs, hk), lerp(p[6][1], Math.min(yS + 0.012 + 0.03 * G - vl(d), yT - 0.004), hk)];
+      p[7] = [lerp(p[7][0], lerp(hs, xR, 0.8), hk), lerp(p[7][1], yS + 0.8 * G, hk)];
+    }
     p.push([xR, yR], [xR * 0.72, yR + cr * 0.72], [xR * 0.35, yT], [0, yT]);
     return p;
   }
@@ -95,6 +111,21 @@ export function makeShell(c, res = 1) {
       if (k > 0)
         x -= c.gill[1] * smooth(0, 0.045, k) * (1 - smooth(0.06, 0.6, k)) * (1 - smooth(4.2, 5.2, v)) * smooth(0.12, 0.26, y);
     }
+    // the outer bonnet dives into each duct, while the centre panel behind it stays high
+    if (c.hoodDuct && v > 5 && d < c.cowl) {
+      const [[ax, ad], [bx, bd]] = c.hoodDuct,
+        l = Math.hypot(bx - ax, bd - ad),
+        ux = (bx - ax) / l,
+        ud = (bd - ad) / l,
+        t = ((x - ax) * ux + (d - ad) * ud) / l,
+        q = (x - ax) * ud - (d - ad) * ux;
+      y -=
+        0.03 *
+        smooth(-lerp(0.05, 0.13, t), 0, q) *
+        (1 - smooth(0, 0.17, q)) *
+        smooth(-0.12, 0.15, t) *
+        (1 - smooth(0.88, 1.12, t));
+    }
     // bonnet sunk between the front wings
     if (c.hoodDip && d < c.cowl)
       y -= c.hoodDip * smooth(6.2, 8, v) * smooth(0.2, 0.6, d) * (1 - smooth(c.cowl - 0.25, c.cowl, d));
@@ -119,13 +150,16 @@ export function makeShell(c, res = 1) {
     let z = d;
     const wf = 1 - smooth(0, 0.75, d),
       wr = 1 - smooth(0, 0.6, L - d),
-      q = fold ? 1 - Math.abs(x / xw) : 1 - Math.min(1.6, (x / xw) ** 2);
-    z += wf * (-c.plan.bf * q + leanF(y)) + wr * (c.plan.br * q - leanR(y));
+      q = fold ? 1 - Math.abs(x / xw) : 1 - Math.min(1.6, (x / xw) ** 2),
+      qf = c.bow ? 1 - Math.min(1.6, Math.hypot(x / xw, 0.08) ** c.bow[0]) : q;
+    z += wf * (-c.plan.bf * qf + (c.bow ? c.bow[1] : 0) + leanF(y)) + wr * (c.plan.br * q - leanR(y));
     return [x, y, z - L / 2];
   }
   const rows = [];
   for (let i = 0; i < nf; i++) rows.push([0, i / nf]);
-  for (let i = 0; i <= nc; i++) rows.push([rf * (1 - Math.cos(((i / nc) * Math.PI) / 2)), 1]);
+  // a bonnet with ducts in it needs a finer mesh, or their edges come out ragged
+  const n0 = c.hoodDuct && res > 0.4 ? Math.round(nc * 3.2) : nc;
+  for (let i = 0; i <= n0; i++) rows.push([rf * (1 - Math.cos(((i / n0) * Math.PI) / 2)), 1]);
   for (let i = 1; i < nm; i++) rows.push([lerp(rf, L - rr, i / nm), 1]);
   for (let i = nc; i >= 0; i--) rows.push([L - rr * (1 - Math.cos(((i / nc) * Math.PI) / 2)), 1]);
   for (let i = nf - 1; i >= 0; i--) rows.push([L, i / nf]);
@@ -249,7 +283,7 @@ export function makeShell(c, res = 1) {
     }
     return a[0];
   };
-  return { tris: out, top, belt, wid, bot, xr, sideX, point, section };
+  return { tris: out, top, belt, wid, bot, xr, house, sideX, point, section };
 }
 // split triangle soup by f(x,y,z,v,d): returns [f<0, f>=0]. Triangles near the cut are
 // subdivided down to `fine` metres first, so thin lines and sharp corners stay crisp.
@@ -395,7 +429,7 @@ export function castZ(t, x, y, dir) {
 export { sdPoly };
 // side walls for a recessed opening: every outline edge of the patch is extruded inward by `depth`
 // `cuts` are the functions that carved it, so only true outline edges get a wall
-export function toWalls(t, depth, cuts) {
+export function toWalls(t, depth, cuts, from = 0) {
   const key = (o) => `${Math.round(t[o] * 5e3)},${Math.round(t[o + 1] * 5e3)},${Math.round(t[o + 2] * 5e3)}`,
     edges = new Map(),
     P = [],
@@ -420,8 +454,8 @@ export function toWalls(t, depth, cuts) {
     if (!on(a, b)) continue;
     if (t[a] < 0.003 && t[b] < 0.003) continue; // the centre line is not an edge, the mirrored half continues there
     const p = (o, d) => [t[o] - t[o + 3] * d, t[o + 1] - t[o + 4] * d, t[o + 2] - t[o + 5] * d],
-      A = p(a, 0),
-      B = p(b, 0),
+      A = p(a, from),
+      B = p(b, from),
       C = p(b, depth),
       D = p(a, depth),
       u = new THREE.Vector3(B[0] - A[0], B[1] - A[1], B[2] - A[2]),
