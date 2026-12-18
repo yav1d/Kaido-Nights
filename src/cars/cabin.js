@@ -15,7 +15,7 @@ const TRIM = {
   vortex: { a: '#202124', b: '#26282b', s: '#d0701c', t: 'carbon', w: '#c8641a', l: '#ff9a48' },
   falke: { a: '#25272a', b: '#8f959c', s: '#5d6268', t: 'carbon', w: '#b0171d', l: '#6aa8ff' },
   norra: { a: '#33373b', b: '#b4b0a8', s: '#85817a', t: 'metal', w: 0, l: '#d9e6ff' },
-  fulmine: { a: '#232427', b: '#c08a08', s: '#d19c14', t: 'carbon', w: 0, l: '#ffd070' },
+  fulmine: { a: '#1e2024', b: '#25272b', s: '#e04e10', t: 'carbon', w: '#e04e10', l: '#ff6a28' },
   zefiro: { a: '#1e2024', b: '#a56e3a', s: '#dfd5c3', t: 'metal', w: '#15181a' },
   kagero: { a: '#1f2124', b: '#2b2e34', s: '#e8541a', t: 'carbon', w: '#e8541a', l: '#ff7a3c' },
   varg: { a: '#232427', b: '#2c2e32', s: '#d2b44a', t: 'metal', w: 0 },

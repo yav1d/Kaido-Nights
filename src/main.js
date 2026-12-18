@@ -413,7 +413,7 @@ function outfit(u, c) {
     K.lum?.color.set(m.lum || u.K0[2]).multiplyScalar(0.85);
   }
   setFinish(u, m.fin || c.finish);
-  setRoof(u, m.top === 'on');
+  setRoof(u, c.hardtop ? m.top !== 'off' : m.top === 'on');
   if (u.hood) u.hood.material = m.hood === 'carbon' ? u.carbonM : u.paint;
   u.pane.opacity = TINT[m.tint ?? 1][1];
   u.ride = RIDE[m.ride || 0][1] * (c.archGap ?? 0.038);
@@ -548,7 +548,8 @@ class Actor {
     this.spin += (this.v * dt) / (this.spec.wheelR || 0.34);
     for (const w of this.u.wheels) {
       w.spin.rotation.x = -this.spin * w.s;
-      if (w.front) w.hold.rotation.y = -this.steer;
+      // turned no further than the arches allow
+      if (w.front) w.hold.rotation.y = -clamp(this.steer, -0.16, 0.16);
     }
     const i = this.brake > 0.05 ? 5 : theme.night ? 1.5 : 1.25;
     if (this.u.tail) this.u.tail.emissiveIntensity = i;
@@ -2743,14 +2744,29 @@ function renderMenu() {
 const TABS = { cars: 'Cars', paint: 'Paint', wheels: 'Wheels', body: 'Body', cabin: 'Interior', plate: 'Plate', tune: 'Tune' },
   AIM = { paint: [-0.62, 1.15], wheels: [1.32, 0.62], body: [0.55, 1.3], plate: [0.12, 1.0] };
 const rimIcon = (k) => {
-  const n = { six: 6, five: 5, ten: 10, mesh: 9, blade: 5, petal: 7, turbine: 18, disc: 8 }[k],
-    w = { six: 5, five: 2, ten: 2.2, mesh: 1.6, blade: 6, petal: 3.4, turbine: 1.6, disc: 2 }[k];
+  const n = { six: 6, five: 5, ten: 10, mesh: 9, blade: 5, petal: 7, turbine: 18, disc: 8, weave: 10, star: 5 }[k],
+    w = { six: 5, five: 2, ten: 2.2, mesh: 1.6, blade: 6, petal: 3.4, turbine: 1.6, disc: 2, weave: 1.6, star: 4 }[k];
   let d = '';
   const P = (a, r) => `${(32 + Math.cos(a) * r).toFixed(1)} ${(32 + Math.sin(a) * r).toFixed(1)}`;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * TAU - TAU / 4;
-    for (const o of k === 'five' ? [-0.17, 0.17] : k === 'mesh' ? [0, 0.01] : [0]) {
-      const e = k === 'mesh' ? (o ? -0.35 : 0.35) : k === 'petal' ? 0.22 : 0;
+    for (const o of k === 'five' ? [-0.17, 0.17] : k === 'mesh' || k === 'weave' || k === 'star' ? [0, 0.01] : [0]) {
+      const e =
+        k === 'mesh'
+          ? o
+            ? -0.35
+            : 0.35
+          : k === 'petal'
+            ? 0.22
+            : k === 'star'
+              ? o
+                ? -0.42
+                : 0.42
+              : k === 'weave'
+                ? o
+                  ? -0.2
+                  : 0.2
+                : 0;
       d += `M${P(a + o, k === 'disc' ? 15 : 6)}L${P(a + o + e, 24)}`;
     }
   }
@@ -2860,10 +2876,15 @@ function renderGarage() {
         ? picks(
             'Roof',
             'top',
-            [
-              ['', 'Off'],
-              ['on', 'On'],
-            ],
+            c.hardtop
+              ? [
+                  ['off', 'Off'],
+                  ['', 'On'],
+                ]
+              : [
+                  ['', 'Off'],
+                  ['on', 'On'],
+                ],
             m.top || '',
           )
         : '') +

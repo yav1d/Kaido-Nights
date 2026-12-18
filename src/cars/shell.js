@@ -111,6 +111,20 @@ export function makeShell(c, res = 1) {
       if (k > 0)
         x -= c.gill[1] * smooth(0, 0.045, k) * (1 - smooth(0.06, 0.6, k)) * (1 - smooth(4.2, 5.2, v)) * smooth(0.12, 0.26, y);
     }
+    // two shallow humps over the seats, running back to the engine bay
+    if (c.roofHump && v > 6.5 && d > c.roofF)
+      y +=
+        c.roofHump *
+        smooth(0.1, 0.2, x) *
+        (1 - smooth(0.38, 0.5, x)) *
+        smooth(c.roofF + 0.05, c.roofF + 0.4, d) *
+        (1 - smooth(c.roofR + 0.1, c.roofR + 0.6, d));
+    // a soft crease along the bonnet
+    if (c.hoodRib && v > 5 && d < c.cowl) {
+      const [[ax, ad], [bx, bd]] = c.hoodRib,
+        t = (ad - d) / (ad - bd);
+      y += 0.022 * Math.max(0, 1 - Math.abs(x - lerp(ax, bx, t)) / 0.12) * smooth(-0.02, 0.1, t) * (1 - smooth(0.5, 1.05, t));
+    }
     // the outer bonnet dives into each duct, while the centre panel behind it stays high
     if (c.hoodDuct && v > 5 && d < c.cowl) {
       const [[ax, ad], [bx, bd]] = c.hoodDuct,
@@ -149,7 +163,7 @@ export function makeShell(c, res = 1) {
     x *= s;
     let z = d;
     const wf = 1 - smooth(0, 0.75, d),
-      wr = 1 - smooth(0, 0.6, L - d),
+      wr = 1 - smooth(0, c.tailR || 0.6, L - d),
       q = fold ? 1 - Math.abs(x / xw) : 1 - Math.min(1.6, (x / xw) ** 2),
       qf = c.bow ? 1 - Math.min(1.6, Math.hypot(x / xw, 0.08) ** c.bow[0]) : q;
     z += wf * (-c.plan.bf * qf + (c.bow ? c.bow[1] : 0) + leanF(y)) + wr * (c.plan.br * q - leanR(y));
@@ -271,17 +285,29 @@ export function makeShell(c, res = 1) {
     out[o++] = rows[r][0];
   }
   // x on the body side at height y, station z
-  const sideX = (z, y) => {
-    const d = z + L / 2,
-      sec = section(d);
+  const sideAt = (d, y) => {
+    const sec = section(d);
     let a = point(d, 0, 1, sec);
-    if (y <= a[1]) return a[0];
+    if (y <= a[1]) return a;
     for (let v = 0.1; v < 5.6; v += 0.1) {
       const p = point(d, v, 1, sec);
-      if (p[1] >= y) return lerp(a[0], p[0], (y - a[1]) / Math.max(1e-6, p[1] - a[1]));
+      if (p[1] >= y) {
+        const k = (y - a[1]) / Math.max(1e-6, p[1] - a[1]);
+        return [lerp(a[0], p[0], k), y, lerp(a[2], p[2], k)];
+      }
       a = p;
     }
-    return a[0];
+    return a;
+  };
+  const sideX = (z, y) => {
+    let d = z + L / 2,
+      p = sideAt(d, y);
+    // a swept nose or tail moves the skin along the car, so home in on the section that really passes through z
+    for (let i = 0; i < 6 && Math.abs(z - p[2]) > 0.001; i++) {
+      d = Math.min(L - 0.001, Math.max(0.001, d + (z - p[2]) * 0.8));
+      p = sideAt(d, y);
+    }
+    return p[0] + (c.plates ? plateH(c, d, y) : 0);
   };
   return { tris: out, top, belt, wid, bot, xr, house, sideX, point, section };
 }
@@ -358,6 +384,117 @@ export function split(t, f, fine = 9) {
     go([t.slice(o, o + S), t.slice(o + S, o + 2 * S), t.slice(o + 2 * S, o + 3 * S)], w);
   }
   return [A, B];
+}
+// Hard-edged side panels, drawn in (station, height). Two kinds:
+// `p` an outline (or `c` a circle) pushed out or in by `h` over a bevel `w`; `l` a crease line with its own slope above and below, w: [up, down].
+// The body is cut exactly along every edge, so creases stay sharp however coarse the mesh is.
+const inside = (q, d, y) => (q.c ? Math.hypot(d - q.c[0], y - q.c[1]) - q.c[2] : sdPoly(q.p, d, y));
+const along = (q, d, y) => {
+  const [[ad, ay], [bd, by]] = q.l,
+    l = Math.hypot(bd - ad, by - ay),
+    ud = (bd - ad) / l,
+    uy = (by - ay) / l;
+  return [(y - ay) * ud - (d - ad) * uy, ((d - ad) * ud + (y - ay) * uy) / l];
+};
+// door scooped inward: deeper toward the rear, sloping in from a crease below the windows and from a ledge at the sill,
+// and ending dead at the front edge of the haunch, which is left standing proud
+const scoop = (q, d, y) => [(q.top - y) / q.w[0], along({ l: q.ledge }, d, y)[0] / q.w[1], sdPoly(q.haunch, d, y) / 0.018];
+export const plateH = (c, d, y) => {
+  let h = 0;
+  if (c.scoop) {
+    const q = c.scoop,
+      m = Math.min(1, ...scoop(q, d, y));
+    if (m > 0) h -= q.h * m * Math.min(1, Math.max(0, (d - q.from) / (q.to - q.from)));
+  }
+  for (const q of c.plates || []) {
+    if (!q.l) h += q.h * Math.min(1, Math.max(0, 1 - inside(q, d, y) / q.w));
+    else {
+      const [s, t] = along(q, d, y),
+        [f0, f1] = q.fade || [0.25, 0.25],
+        k = 1 - (s > 0 ? s / q.w[0] : -s / q.w[1]);
+      if (k > 0) h += q.h * k * smooth(0, f0, t) * (1 - smooth(1 - f1, 1, t));
+    }
+  }
+  return h;
+};
+export function facet(t, c, fine = 9) {
+  if (!c.plates) return t;
+  // only the flanks are worked on; everything above the shoulder passes straight through
+  const rest = [],
+    flank = [];
+  for (let o = 0; o < t.length; o += S * 3) {
+    const a =
+      Math.min(t[o + 6], t[o + S + 6], t[o + 2 * S + 6]) < 5.8 && Math.max(t[o], t[o + S], t[o + 2 * S]) > 0.5 ? flank : rest;
+    for (let k = 0; k < S * 3; k++) a.push(t[o + k]);
+  }
+  t = flank;
+  const far = [],
+    cut = (f, m) => {
+      const [a, b] = split(t, (x, y, z, v, d) => (v > 5.8 ? 1 : f(d, y)), m);
+      for (let i = 0; i < b.length; i++) a.push(b[i]);
+      t = a;
+    };
+  if (c.scoop) {
+    const q = c.scoop,
+      near = (f) => (d, y) => (d < q.from || d > 3 || y < 0.1 || y > q.top + 0.3 ? 1 : f(d, y));
+    for (const k of [0, 1])
+      for (const o of [0, 1])
+        cut(
+          near((d, y) => (scoop(q, d, y)[k] - o) * q.w[k]),
+          9,
+        );
+    cut(
+      near((d, y) => (scoop(q, d, y)[0] - scoop(q, d, y)[1]) * 0.1),
+      9,
+    );
+    for (const o of [0, 1])
+      cut(
+        near((d, y) => (scoop(q, d, y)[2] - o) * 0.018),
+        fine,
+      );
+  }
+  for (const q of c.plates)
+    if (!q.l) for (const o of [0, q.w]) cut((d, y) => inside(q, d, y) - o, fine);
+    else
+      for (const o of [0, q.w[0], -q.w[1]])
+        cut((d, y) => {
+          const [s, k] = along(q, d, y);
+          return k < -0.15 || k > 1.15 ? 1 : s - o;
+        }, 9);
+  const e = 0.0004;
+  // panels far from every plate keep their shape
+  const flat = (d, y) =>
+    !(c.scoop && d > c.scoop.from - 0.1 && d < 3.1) &&
+    c.plates.every((q) => (q.l ? Math.abs(along(q, d, y)[0]) > Math.max(...q.w) + 0.12 : inside(q, d, y) > q.w + 0.12));
+  for (let o = 0; o < t.length; o += S * 3) {
+    if (flat(t[o + 7], t[o + 1])) continue;
+    const cy = (t[o + 1] + t[o + S + 1] + t[o + 2 * S + 1]) / 3,
+      cd = (t[o + 7] + t[o + S + 7] + t[o + 2 * S + 7]) / 3;
+    for (let k = 0; k < 3; k++) {
+      const i = o + k * S,
+        f = 1 - smooth(4.7, 5.7, t[i + 6]);
+      if (!f) continue;
+      // the slope is read just inside this triangle, so each side of a crease keeps its own normal
+      const r = Math.min(1, Math.max(0.08, 0.004 / (Math.hypot(t[i + 1] - cy, t[i + 7] - cd) + 1e-9))),
+        y = lerp(t[i + 1], cy, r),
+        d = lerp(t[i + 7], cd, r),
+        hy = ((plateH(c, d, y + e) - plateH(c, d, y - e)) / (2 * e)) * f,
+        hd = ((plateH(c, d + e, y) - plateH(c, d - e, y)) / (2 * e)) * f,
+        nx = t[i + 3],
+        ny = t[i + 4] - nx * hy,
+        nz = t[i + 5] - nx * hd,
+        l = Math.hypot(nx, ny, nz) || 1;
+      far.push([i, t[i] + plateH(c, t[i + 7], t[i + 1]) * f * smooth(0.15, 0.6, nx), nx / l, ny / l, nz / l]);
+    }
+  }
+  for (const [i, x, a, b, g] of far) {
+    t[i] = x;
+    t[i + 3] = a;
+    t[i + 4] = b;
+    t[i + 5] = g;
+  }
+  for (let i = 0; i < rest.length; i++) t.push(rest[i]);
+  return t;
 }
 export function toGeo(t, { mirror = true, off = 0 } = {}) {
   const n = t.length / S,

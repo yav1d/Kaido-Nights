@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries as mergeRaw } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { makeShell, split, toGeo, toWalls, castY, castZ, sdPoly } from './shell.js';
+import { makeShell, split, toGeo, toWalls, castY, castZ, sdPoly, facet } from './shell.js';
 import { canvas, lerp, smooth } from '../engine/util.js';
 import { plateTexture, plateSize } from './plates.js';
 import { buildCabin, rollHoop, buildHelmet, cabinMats } from './cabin.js';
@@ -309,6 +309,8 @@ const RIMS = {
   mesh: { n: 9, w0: 0.013, w1: 0.012, cross: 1 },
   // ten thin arms that each split into a Y toward the rim
   weave: { n: 10, w0: 0.013, w1: 0.01, y: 0.22 },
+  // five broad arms, each splitting into a Y
+  star: { n: 5, w0: 0.02, w1: 0.013, y: 0.46, from: 0.3 },
   disc: { n: 8 },
 };
 export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
@@ -444,7 +446,7 @@ export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
         p.setX(k, fz + 0.0015 + 0.022 * ((Math.hypot(p.getY(k), p.getZ(k)) - 0.075) / (r1 - 0.105)));
       b.add(M.void, tf(g, 0, 0, 0, a));
     } else if (st.pair) b.add(rim, spoke(a - st.pair), spoke(a + st.pair));
-    else if (st.y) b.add(rim, spoke(a, st.y, 0.38), spoke(a, -st.y, 0.38));
+    else if (st.y) b.add(rim, spoke(a, st.y, st.from || 0.38), spoke(a, -st.y, st.from || 0.38));
     else if (st.cross) b.add(rim, spoke(a, 0.35), spoke(a, -0.35));
     else b.add(rim, spoke(a, st.bend || 0));
   }
@@ -507,6 +509,9 @@ export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
 function carve(c, res) {
   const sh = makeShell(c, res),
     L = c.L;
+  if (c.plates) {
+    sh.tris = facet(sh.tris, c, res > 0.8 ? 0.05 : 9);
+  }
   let body = sh.tris;
   const p = {};
   const fine = res > 0.8 ? 0.021 : res > 0.4 ? 0.04 : 9,
@@ -579,9 +584,14 @@ function carve(c, res) {
     take('topGlass', side(0));
     // painted rails either side of the carbon panel
     if (c.house) take('topPaint', (x, y, z, v, d) => sh.xr(d) - 0.1 - x);
+    if (c.hardtop) take('topTrim', side(0.13));
     p.top = body;
     body = rest;
-    take('_', side(0.1));
+    if (c.hardtop) {
+      // the rear quarter windows stay with the car
+      take('glass', side(0));
+      take('trim', side(0.13));
+    } else take('_', side(0.1));
     if (c.screen) {
       const [a, , , e] = c.screen,
         q = [[-1, a + 0.015]];
@@ -686,6 +696,12 @@ function carve(c, res) {
   if (c.void) take('void', reg(c.void, 0.4, false));
   if (c.rearCarb) take('carbon', reg(c.rearCarb, 0.45, false));
   if (c.spine) take('trim', (x, y, z, v, d) => Math.max(sdPoly(c.spine, x, d), (6 - v) * 0.1));
+  if (c.engBay) {
+    const f = (x, y, z, v, d) => Math.max(sdPoly(c.engBay, x, d) - 0.01, (5 - v) * 0.1);
+    take('bay', f);
+    p.bayCut = [f];
+    if (hi) take('trim', (x, y, z, v, d) => Math.max(sdPoly(c.engBay, x, d) - 0.03, (5 - v) * 0.1));
+  }
   if (c.hoodDuct) {
     const f = (x, y, z, v, d) => Math.max(sdPoly(c.hoodDuct, x, d) - 0.01, (5 - v) * 0.1);
     take('duct', f);
@@ -704,7 +720,7 @@ function carve(c, res) {
       Math.max(L - d - 0.5, Math.hypot(Math.max(0, x - w + r), Math.max(0, Math.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2 + r)) - r),
     );
   }
-  if (c.side) take('void', (x, y, z, v, d) => Math.max(sdPoly(c.side, d, y) - 0.02, (v - 5) * 0.1));
+  if (c.side) take('void', (x, y, z, v, d) => Math.max(sdPoly(c.side, d, y) - (c.sideR ?? 0.02), (v - 5) * 0.1));
   if (c.side2) take('void', (x, y, z, v, d) => Math.max(sdPoly(c.side2, d, y), (v - 5) * 0.1));
   for (const q of c.carb || []) take('carbon', (x, y, z, v, d) => Math.max(sdPoly(q, d, y), (v - 5) * 0.1));
   if (hi) {
@@ -737,15 +753,17 @@ function carve(c, res) {
             : q === c.door[0]
               ? c.gill
                 ? 0.12 * ((y - 0.56) / 0.3) ** 2 - 0.11
-                : 0
+                : c.doorLeanF
+                  ? c.doorLeanF[0] * smooth(c.doorLeanF[1], c.doorLeanF[2], y)
+                  : 0
               : c.doorLean
                 ? c.doorLean[0] * smooth(c.doorLean[1], c.doorLean[2], y)
                 : 0.05 * smooth(0.35, 0.95, y)),
-        (x, y, z, v) => Math.max(0.245 - y, (v - 5.8) * 0.1),
+        (x, y, z, v) => Math.max((c.doorLeanF && q === c.door[0] ? 0.535 : 0.245) - y, (v - 5.8) * 0.1),
       );
     G(
       (x, y) => y - 0.245,
-      (x, y, z, v, d) => Math.max(c.door[0] - d, d - c.door[c.door.length - 1], (v - 5) * 0.1),
+      (x, y, z, v, d) => Math.max((c.doorLeanF ? c.doorLeanF[3] : c.door[0]) - d, d - c.door[c.door.length - 1], (v - 5) * 0.1),
     );
     const hx = (d) => lerp(c.hw * 0.7, c.hw * 0.8, smooth(0.2, c.cowl, d));
     if (c.id !== 'vortex' && !c.pop)
@@ -1271,6 +1289,7 @@ export function setFinish(u, k) {
 export const RIM_LIST = {
   six: 'Six spoke',
   weave: 'Y spoke',
+  star: 'Star',
   five: 'Twin five',
   ten: 'Ten spoke',
   mesh: 'Mesh',
@@ -1307,6 +1326,68 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   add(M.void, 'gap', { off: -0.003 });
   add(M.void, 'void', { off: lite ? -0.015 : -0.032 });
   if (!lite && p.void) b.add(M.matte, toWalls(p.void, 0.032, p.cuts));
+  if (p.bay) {
+    // open engine bay: deep dark well, two banks of intake runners, carbon brace and side louvres
+    b.add(M.void, toGeo(p.bay, { off: lite ? -0.02 : -0.2 }));
+    if (!lite) {
+      b.add(M.matte, toWalls(p.bay, 0.2, p.bayCut));
+      const Y = (x, d, dn) => castY(sh.tris, x, d - L / 2) - dn,
+        d0 = c.engBay[1][1],
+        d1 = c.engBay[4][1],
+        m = (d0 + d1) / 2 + 0.02;
+      for (const s of [-1, 1]) {
+        b.add(
+          M.steel,
+          tf(new THREE.CapsuleGeometry(0.042, 0.46, 6, 16).rotateX(Math.PI / 2), s * 0.075, Y(0, m, 0.1), m - L / 2, 0.11),
+        );
+        for (let i = 0; i < 6; i++) {
+          const d = m - 0.22 + i * 0.09;
+          b.add(
+            M.chrome,
+            tf(new THREE.CylinderGeometry(0.02, 0.02, 0.13, 12).rotateZ(s * 1.05), s * 0.16, Y(0.1, d, 0.125), d - L / 2),
+          );
+        }
+        // brace arms meeting over the middle
+        b.add(
+          M.carbon,
+          tube(
+            [
+              [s * 0.35, Y(0.35, d0 + 0.16, 0.02), d0 + 0.16 - L / 2],
+              [s * 0.05, Y(0.05, m, 0.028), m - L / 2],
+            ],
+            0.016,
+            8,
+            4,
+          ),
+          tube(
+            [
+              [s * 0.05, Y(0.05, m, 0.028), m - L / 2],
+              [s * 0.2, Y(0.2, d1 - 0.05, 0.02), d1 - 0.05 - L / 2],
+            ],
+            0.016,
+            8,
+            4,
+          ),
+        );
+        for (let i = 0; i < 5; i++) {
+          const d = d0 + 0.3 + i * 0.13;
+          b.add(M.gloss, rbox(0.12, 0.008, 0.07, 0.003, s * (0.3 - i * 0.02), Y(0.3, d, 0.03), d - L / 2, 0.5));
+        }
+      }
+      b.add(
+        M.carbon,
+        tube(
+          [
+            [-0.06, Y(0, m, 0.028), m - L / 2],
+            [0.06, Y(0, m, 0.028), m - L / 2],
+          ],
+          0.016,
+          4,
+          4,
+        ),
+      );
+    }
+  }
   if (p.duct) {
     // bonnet ducts: painted lip with real thickness, then a deep dark shaft
     b.add(M.void, toGeo(p.duct, { off: lite ? -0.02 : -0.085 }));
@@ -1350,23 +1431,30 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     tb.add(pane, toGeo(p.topGlass));
     tb.add(K.liner, toGeo(p.top.concat(p.topTrim || [], p.topPaint || []), { off: -0.018 }));
     tb.meshes(topG, false);
-    topG.visible = false;
+    topG.visible = !!c.hardtop;
     g.add(topG);
   }
-  if (topG && c.targa) {
+  if (lite && c.hardtop) {
+    // rivals keep their roof on
+    b.add(paint, toGeo(p.top));
+    if (p.topTrim) b.add(M.gloss, toGeo(p.topTrim));
+    b.add(pane, toGeo(p.topGlass));
+  }
+  const hoopAt = c.targa || (c.hardtop && c.roofR);
+  if (topG && hoopAt) {
     // painted hoop behind the seats: a wall closes it off from the engine, a carbon lip finishes the edge
     const pts = [];
-    for (let v = 5.5; v <= 10; v += 0.1) pts.push(sh.point(c.targa, v, 1));
+    for (let v = 5.5; v <= 10; v += 0.1) pts.push(sh.point(hoopAt, v, 1));
     const ring = [...pts.map((q) => [q[0], q[1]]), ...pts.map((q) => [-q[0], q[1]]).reverse()],
       wall = new THREE.Shape();
     wall.moveTo(pts[0][0] - 0.01, pts[0][1] - 0.3);
     for (const [x, y] of ring) wall.lineTo(x * 0.985, y - 0.008);
     wall.lineTo(-pts[0][0] + 0.01, pts[0][1] - 0.3);
-    b.add(M.matte, tf(new THREE.ShapeGeometry(wall), 0, 0, c.targa - L / 2 + 0.012, 0, Math.PI));
+    b.add(M.matte, tf(new THREE.ShapeGeometry(wall), 0, 0, hoopAt - L / 2 + 0.012, 0, Math.PI));
     b.add(
       M.carbon,
       tube(
-        ring.map(([x, y]) => [x * 0.992, y - 0.004, c.targa - L / 2]),
+        ring.map(([x, y]) => [x * 0.992, y - (c.hardtop ? 0.012 : 0.004), hoopAt - L / 2]),
         0.01,
         90,
         8,
@@ -1677,6 +1765,8 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
           y = c.wheelR + Math.sin(a) * Ra,
           zz = z + Math.cos(a) * Ra;
         if (y < sh.bot(zz + L / 2) + 0.0) continue;
+        // no painted edge where the lower tail is carbon
+        if (c.rearCarb && zz > zr && y < c.rearCarb[2][1]) continue;
         pts.push([s * (sh.sideX(zz, y) + 0.002), y, zz]);
       }
       b.add(paint, tube(pts, 0.0045, 72, 8));
@@ -1950,7 +2040,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     b.add(M.matte, e);
   }
   const zb = Math.max(-0.6, Math.min(0, (Rr(0, 0.28) || Rr(0, 0.36) || { z: L / 2 }).z - L / 2, sh.bot(L) > 0.28 ? -0.42 : 0));
-  for (let i = -3; i <= 3 && !c.diffuser && !c.tray; i++)
+  for (let i = -3; i <= 3 && !c.diffuser && !c.tray && !c.rearFins; i++)
     b.add(
       M.matte,
       extrudeX(
@@ -1966,11 +2056,68 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     );
   if (sh.bot(L) <= 0.28 && !c.tray) b.add(M.matte, box(W * 1.15, 0.012, 0.5, 0, 0.2, L / 2 - 0.28 + zb, -0.16));
   // exhaust
-  for (const [x, y] of c.exOval ? [] : c.exhaust) {
+  if (c.hexExhaust)
+    // wide six-sided outlets with a honeycomb set back inside
+    for (const [x, y] of c.exhaust) {
+      const z = (Rr(x, y) || { z: L / 2 }).z,
+        r = 0.112,
+        hex = (p, n = 6) =>
+          new THREE.LatheGeometry(
+            p.map((q) => new THREE.Vector2(...q)),
+            n,
+          )
+            .toNonIndexed()
+            .rotateX(Math.PI / 2)
+            .rotateZ(Math.PI / 6)
+            .scale(1.35, 0.85, 1),
+        flat = (g) => (g.computeVertexNormals(), g);
+      b.add(
+        M.gloss,
+        tf(
+          flat(
+            hex([
+              [r - 0.02, -0.2],
+              [r - 0.016, 0],
+              [r - 0.004, 0.014],
+              [r, 0.004],
+              [r, -0.2],
+            ]),
+          ),
+          x,
+          y,
+          z + 0.012,
+        ),
+      );
+      b.add(
+        M.steel,
+        tf(
+          flat(
+            hex([
+              [r - 0.022, -0.02],
+              [r - 0.021, 0.001],
+              [r - 0.017, 0.002],
+            ]),
+          ),
+          x,
+          y,
+          z + 0.012,
+        ),
+      );
+      b.add(M.void, tf(new THREE.CircleGeometry(r - 0.018, 6).scale(1.35, 0.85, 1), x, y, z - 0.07));
+      if (!lite)
+        for (let i = -5; i <= 5; i++)
+          for (let j = -3; j <= 3; j++) {
+            const hx = (i + (j & 1) / 2) * 0.022,
+              hy = j * 0.019;
+            if (Math.abs(hy) > 0.07 || Math.abs(hx) > 0.118 - Math.abs(hy) * 0.8) continue;
+            b.add(M.matte, tf(new THREE.RingGeometry(0.0095, 0.0125, 6), x + hx, y + hy, z - 0.045));
+          }
+    }
+  for (const [x, y] of c.exOval || c.hexExhaust ? [] : c.exhaust) {
     const hit = Rr(x, y),
       // below the bumper edge the ray reaches the nose instead
       h = hit && hit.z > 0 ? hit : { z: L / 2 - 0.12 },
-      r = c.open ? 0.046 : c.id === 'vortex' || c.id === 'fulmine' ? 0.07 : c.hyper ? 0.058 : c.tip || 0.048;
+      r = c.open ? 0.046 : c.id === 'vortex' ? 0.07 : c.hyper ? 0.058 : c.tip || 0.048;
     b.add(
       c.tipDark ? M.burnt : M.chrome,
       tf(
@@ -2007,7 +2154,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     sideGlass.push(m);
   };
   for (const s of [-1, 1]) {
-    for (const q of c.door.slice(1)) {
+    for (const q of c.flushDoor ? [] : c.door.slice(1)) {
       const z = q - 0.14 - L / 2;
       b.add(paint, rbox(0.022, 0.026, 0.15, 0.008, s * (sh.sideX(z, hy) + 0.008), hy, z));
       b.add(M.void, box(0.004, 0.034, 0.11, s * (sh.sideX(z, hy) + 0.001), hy - 0.004, z + 0.004));
@@ -2381,6 +2528,25 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     b.add(M.black, rbox(lerp(w0, w1, t) * 2, 0.01, 0.085, 0.004, 0, castY(all, 0, d - L / 2) + 0.004, d - L / 2, -0.1));
   }
   // full-width diffuser: a rising tray with upright strakes and a carbon trailing edge
+  for (const q of c.rearFins || [])
+    for (const s of [-1, 1]) {
+      const e = (Rr(q, 0.46) || { z: L / 2 }).z;
+      b.add(
+        M.gloss,
+        extrudeX(
+          [
+            [e - 0.06, 0.6],
+            [e + 0.03, 0.61],
+            [e + 0.05, 0.52],
+            [e - 0.08, 0.26],
+            [e - 0.34, 0.2],
+            [e - 0.34, 0.32],
+          ],
+          0.016,
+          s * q,
+        ),
+      );
+    }
   if (c.diffuser) {
     const e = (Rr(0, 0.4) || { z: L / 2 }).z - 0.01;
     b.add(
@@ -2755,7 +2921,8 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
         x =
           lerp(sh.sideX(z, c.wheelR + Ra * 0.99), Math.max(sh.sideX(z - Ra, c.wheelR), sh.sideX(z + Ra, c.wheelR)), 0.6) -
           c.tw / 2 +
-          0.008;
+          0.008 -
+          ((f && c.tuckF) || 0);
       h.position.set(s * x, c.wheelR, z);
       const fl = new THREE.Group();
       if (s < 0) fl.rotation.y = Math.PI;
