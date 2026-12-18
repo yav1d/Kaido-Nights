@@ -89,6 +89,22 @@ export function makeShell(c, res = 1) {
     } else if (v > 7.5 && d < c.cowl) {
       y += hb * smooth(7.75, 8.15, v) * smooth(0.12, 0.45, d) * (1 - smooth(c.cowl - 0.22, c.cowl - 0.02, d));
     }
+    // the front wing ends in a C-shaped edge that stands proud of the door
+    if (c.gill && v < 5.2) {
+      const k = d - c.gill[0] - 0.12 * ((y - 0.56) / 0.3) ** 2;
+      if (k > 0)
+        x -= c.gill[1] * smooth(0, 0.045, k) * (1 - smooth(0.06, 0.6, k)) * (1 - smooth(4.2, 5.2, v)) * smooth(0.12, 0.26, y);
+    }
+    // bonnet sunk between the front wings
+    if (c.hoodDip && d < c.cowl)
+      y -= c.hoodDip * smooth(6.2, 8, v) * smooth(0.2, 0.6, d) * (1 - smooth(c.cowl - 0.25, c.cowl, d));
+    // valley between the rear haunches and the spine
+    if (c.dish && v > 5.8 && v < 9 && d > c.roofR - 0.1)
+      y -=
+        c.dish *
+        Math.sin((Math.PI * (v - 5.8)) / 3.2) ** 2 *
+        smooth(c.roofR - 0.1, c.ra - 0.2, d) *
+        (1 - 0.6 * smooth(c.ra, L, d));
     return [x, y];
   }
   function point(d, v, s, sec) {

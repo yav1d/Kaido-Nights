@@ -23,9 +23,11 @@ const TRIM = {
   kestrel: { a: '#1e2024', b: '#25272b', s: '#e0a500', t: 'carbon', w: '#e0a500', l: '#ffd24d' },
   bison: { a: '#1f2125', b: '#2b2e33', s: '#c8141a', t: 'carbon', w: '#c8141a', l: '#4a8cff' },
   shiro: { a: '#1c1d20', b: '#9e141a', s: '#c81c22', t: 'plastic', w: '#c81c22' },
+  homura: { a: '#232427', b: '#2b2d31', s: '#8e939a', t: 'plastic', w: 0 },
+  skoll: { a: '#1d1f22', b: '#b8480f', s: '#d9dcdf', t: 'carbon', w: '#e8590f', l: '#ff8a3c' },
   hibana: { a: '#1e2125', b: '#c6c9ca', s: '#17aebf', t: 'metal', w: '#17aebf', l: '#4fe4f5' },
   hayate: { a: '#222428', b: '#2a2d33', s: '#b8202a', t: 'carbon', w: '#a3151b' },
-  suiren: { a: '#202123', b: '#26272a', s: '#7a7d82', t: 'plastic', w: 0 },
+  suiren: { a: '#1e2022', b: '#a8161c', s: '#c81c22', t: 'plastic', w: '#a8161c' },
 };
 // each category gets its own cabin: display style, wheel, console, vents, ambient light, cupholders
 const CAT_CFG = {
@@ -33,6 +35,8 @@ const CAT_CFG = {
   coupe: { st: 'modern', wheel: 'flat', console: 'sport', vents: 'rect', led: true, cupholders: true },
   super: { st: 'future', wheel: 'hex', console: 'bridge', vents: 'rect', led: true, cupholders: false },
   hyper: { st: 'future', wheel: 'gt', console: 'spine', vents: 'slot', led: true, cupholders: false },
+  // stripped-back hypercar: hooded cluster, freestanding tablet, floating carbon rail
+  bare: { st: 'future', bare: 1, wheel: 'gt', console: 'rail', vents: 'jet', led: true, cupholders: false },
   wagon: { st: 'modern', wheel: 'flat', console: 'tourer', vents: 'blade', led: true, cupholders: true },
   open: { st: 'luxe', wheel: 'luxe', console: 'gated', vents: 'round', led: false, cupholders: false },
 };
@@ -288,7 +292,8 @@ function pad(out, h, edge = 0.35) {
 }
 
 export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
-  const cfg = CAT_CFG[c.cat] || CAT_CFG.coupe,
+  const cfg = CAT_CFG[c.cabin || c.cat] || CAT_CFG.coupe,
+    bare = !!cfg.bare,
     st = cfg.st,
     fut = st === 'future',
     cla = st === 'classic',
@@ -299,17 +304,30 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     isWagon = c.cat === 'wagon',
     g = new THREE.Group(),
     b = new Bag(),
-    w = W * 1.66,
+    // the narrowest the bodywork gets between two stations and two heights
+    inner = (z0, z1, y0, y1) => {
+      let m = 9;
+      for (let i = 0; i <= 8; i++)
+        for (let j = 0; j <= 6; j++) m = Math.min(m, sh.sideX(lerp(z0, z1, i / 8), lerp(y0, y1, j / 6)));
+      return m;
+    },
     dx = 0.36;
   const swY = eye.y - 0.395,
     swZ = eye.z - 0.5,
     db = swZ - 0.15,
     dt = Math.min(cy, eye.y - 0.15),
-    dashTopMat = isHyper ? K.carbon : K.top,
+    // the dash fits between the doors, and its top corners stay under the side glass
+    w = (() => {
+      let h = Math.min(W * 0.83, inner(db - 0.2, db + 0.12, dt - 0.5, Math.min(dt, sh.belt(db + c.L / 2))) - 0.025);
+      for (const z of [cz + 0.1, db - 0.1, db + 0.02, db + 0.1]) while (h > 0.6 && castY(sh.tris, h, z) < dt + 0.02) h -= 0.01;
+      return 2 * h;
+    })(),
+    dashTopMat = isHyper && !bare ? K.carbon : K.top,
     band = isWagon && K.t.t === 'metal' ? K.wood : K[K.t.t] || K.plastic,
     bez = lux || isWagon ? K.metal : K.plastic;
-  const wrap = (x) => 0.1 * Math.abs(x / (w / 2)) ** 3,
-    hump = (x) => (fut ? 0 : 0.024 * Math.exp(-(((x - dx) / 0.25) ** 4))),
+  // the curve toward the driver depends on the car, not on how far the dash was trimmed to clear the doors
+  const wrap = (x) => 0.1 * Math.abs(x / (W * 0.83)) ** 3,
+    hump = (x) => (fut && !bare ? 0 : 0.024 * Math.exp(-(((x - dx) / 0.25) ** 4))),
     f = (x, t) => [hump(x) * Math.sin(Math.PI * Math.min(1, t * 1.1)), wrap(x)],
     flat = (x) => [0, wrap(x)];
   const line = (y, z, k = 0.985, n = 30, a = -1, e = 1) => {
@@ -423,7 +441,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   const vent = (x) => {
     const z = db + wrap(x) - 0.012,
       y = dt - 0.089;
-    if (lux) {
+    if (lux || bare) {
       b.add(K.metal, at(new THREE.TorusGeometry(0.037, 0.0065, 12, 40), x, y, z + 0.008));
       b.add(K.dark, at(new THREE.CircleGeometry(0.036, 28), x, y, z));
       for (let i = 0; i < 7; i++)
@@ -487,7 +505,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       b.add(K.dark, at(new THREE.BoxGeometry(0.12, 0.012, 0.01), x, y, z + 0.008));
     }
   } else {
-    for (const x of fut ? [w / 2 - 0.1] : [-w / 2 + 0.13, w / 2 - 0.1]) vent(x);
+    for (const x of bare ? [-0.25] : fut ? [w / 2 - 0.1] : [-w / 2 + 0.13, w / 2 - 0.1]) vent(x);
     if (!fut && !cla && !lux && !isCoupe) vent(-0.52);
     if (cla) vent(-0.22);
   }
@@ -529,8 +547,9 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       g.add(e);
     },
     gy = dt - 0.04,
-    gz = db + 0.035;
-  if (fut) {
+    // the hooded cluster sits forward of the dash, whose ends curve toward the driver
+    gz = db + 0.035 + (bare ? 0.045 : 0);
+  if (fut && !bare) {
     b.add(
       K.screen,
       sweep(
@@ -560,7 +579,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     plane('nav', 0.27, 0.15, -0.02, gy, gz - 0.006, -0.1, 0, K.screen, 0.001);
     plane('aux', 0.38, 0.127, -0.4, gy, gz + 0.022, -0.1, 0.16, K.screen, 0.001);
   } else {
-    plane('gauge', 0.4, 0.152, dx, gy, gz - 0.008, -0.16, 0, K.dark, 0.004);
+    plane('gauge', 0.4, 0.152, dx, gy, gz - 0.008, -0.16, bare ? -0.1 : 0, K.dark, 0.004);
     const n = 32,
       Q = [],
       I = [],
@@ -590,13 +609,18 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     h.setAttribute('position', new THREE.Float32BufferAttribute(Q, 3));
     h.setIndex(I);
     h.computeVertexNormals();
-    b.add(K.lea, h);
-    b.add(K.st, seam(ap, 90));
+    b.add(bare ? K.carbon : K.lea, h);
+    if (!bare) b.add(K.st, seam(ap, 90));
     if (lux)
       for (const s of [-1, 1])
         b.add(K.metal, at(new THREE.TorusGeometry(0.071, 0.004, 10, 48), dx + s * 0.0945, gy, gz - 0.002, -0.16));
   }
-  if (cla) {
+  if (bare) {
+    // freestanding tablet on a machined stalk, race read-out set into the dash below it
+    plane('nav', 0.28, 0.1575, -0.045, dt + 0.012, db + 0.05, -0.14, 0.16, K.metal, 0.005);
+    b.add(K.metal, rbox(0.05, 0.1, 0.018, 0.006, -0.045, dt - 0.09, db + 0.026, -0.1, 0.16));
+    plane('aux', 0.24, 0.08, -0.44, dt - 0.088, db + 0.03, -0.1, 0.1, K.carbon, 0.006);
+  } else if (cla) {
     b.add(K.lea, rbox(0.31, 0.12, 0.12, 0.03, 0, dt + 0.004, db - 0.07));
     plane('aux', 0.27, 0.09, 0, dt + 0.012, db + 0.0, -0.12, 0.12, K.dark, 0.006);
     for (const s of [-1, 0, 1])
@@ -623,7 +647,57 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   const gx = 0.045,
     gyy = eye.y - 0.615,
     gzz = eye.z - 0.3;
-  if (cfg.console === 'spine' || cfg.console === 'bridge') {
+  if (bare) {
+    // a carbon rail leaves the dash, dips and runs back between the seats with nothing underneath
+    const z0 = eye.z - 0.36,
+      z1 = eye.z + 0.34,
+      y0 = eye.y - 0.53,
+      y1 = eye.y - 0.575,
+      hw = 0.075,
+      path = [
+        [db - 0.03, dt - 0.2],
+        [db + 0.03, dt - 0.25],
+        [lerp(db, z0, 0.6), lerp(dt - 0.25, y0, 0.75)],
+        [z0, y0],
+        [lerp(z0, z1, 0.5), lerp(y0, y1, 0.5)],
+        [z1, y1],
+      ],
+      run = curve(path.map(([z, y]) => [0, y, z])).getPoints(40),
+      prof = run.map((q) => [q.z, q.y]);
+    b.add(
+      K.carbon,
+      sweep(prof, hw * 2, () => [0, 0], 8),
+      sweep(
+        prof.map(([z, y]) => [z, y - 0.022]),
+        hw * 2,
+        () => [0, 0],
+        8,
+      ),
+    );
+    for (const s of [-1, 1])
+      b.add(
+        K.metal,
+        tube(
+          run.map((q) => [s * hw, q.y - 0.011, q.z]),
+          0.0125,
+          60,
+          10,
+        ),
+      );
+    b.add(K.low, rbox(0.16, 0.12, 0.95, 0.03, 0, eye.y - 0.7, eye.z - 0.1, 0.03));
+    const tilt = Math.atan((y0 - y1) / (z1 - z0)),
+      on = (geo, x, t, up, a = 0) => at(geo, x, lerp(y0, y1, t) + up, lerp(z0, z1, t), tilt + a);
+    // shifter blade, two knurled dials, guarded start button, window switches
+    b.add(K.metal, on(rbox(0.03, 0.075, 0.016, 0.006), 0, 0.12, 0.036, 0.25));
+    b.add(K.low, on(rbox(0.036, 0.026, 0.03, 0.01), 0, 0.12, 0.08, 0.25));
+    for (const s of [-1, 1]) {
+      b.add(K.metal, on(new THREE.CylinderGeometry(0.019, 0.021, 0.02, 12), s * 0.034, 0.33, 0.01));
+      b.add(K.dark, on(new THREE.CylinderGeometry(0.014, 0.014, 0.003, 24), s * 0.034, 0.33, 0.021));
+      b.add(K.plastic, on(rbox(0.022, 0.01, 0.034, 0.004), s * 0.034, 0.64, 0.005));
+      b.add(K.metal, on(rbox(0.004, 0.03, 0.05, 0.0015), s * 0.027, 0.48, 0.014));
+    }
+    b.add(K.red, on(new THREE.CylinderGeometry(0.017, 0.018, 0.012, 28), 0, 0.48, 0.006));
+  } else if (cfg.console === 'spine' || cfg.console === 'bridge') {
     // Super / Hyper: narrow floating carbon bridge + fighter-jet toggles / rotary dials + red start button
     const bw = isHyper ? 0.13 : 0.18;
     b.add(K.carbon, rbox(bw, 0.06, 0.85, 0.015, 0, eye.y - 0.56, eye.z - 0.22, 0.12));
@@ -728,7 +802,8 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   }
   // doors: leather upper, coloured insert, armrest, speaker, pull
   const hy = sh.belt(c.door[1]) - 0.05,
-    zx = W * 0.845;
+    // door panels stay inside the skin, however far the doors are scalloped
+    zx = Math.min(W * 0.845, inner(eye.z - 0.85, eye.z + 0.65, hy - 0.55, hy) - 0.065);
   for (const s of [-1, 1]) {
     const X = (o) => s * (zx + o);
     b.add(K.top, rbox(0.06, 0.12, 1.5, 0.028, X(0.015), hy - 0.06, eye.z - 0.1));
@@ -759,7 +834,24 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
           5,
         ),
       );
-    b.add(K.metal, rbox(0.014, 0.018, 0.11, 0.006, X(-0.016), hy - 0.16, eye.z - 0.3));
+    if (bare) {
+      // pull strap and a carbon lower panel
+      b.add(
+        K.stripe,
+        tube(
+          [
+            [X(-0.012), hy - 0.15, eye.z - 0.42],
+            [X(-0.034), hy - 0.165, eye.z - 0.32],
+            [X(-0.034), hy - 0.175, eye.z - 0.22],
+            [X(-0.012), hy - 0.18, eye.z - 0.12],
+          ],
+          0.011,
+          24,
+          8,
+        ),
+      );
+      b.add(K.carbon, rbox(0.02, 0.2, 1.46, 0.008, X(0.003), hy - 0.43, eye.z - 0.1));
+    } else b.add(K.metal, rbox(0.014, 0.018, 0.11, 0.006, X(-0.016), hy - 0.16, eye.z - 0.3));
     b.add(K.metal, at(new THREE.TorusGeometry(0.07, 0.003, 8, 40), X(0.006), hy - 0.41, eye.z - 0.42, 0, Math.PI / 2));
     b.add(K.dark, at(new THREE.CylinderGeometry(0.069, 0.069, 0.006, 36), X(0.008), hy - 0.41, eye.z - 0.42, 0, 0, Math.PI / 2));
     for (let i = 0; i < 3; i++)
@@ -882,7 +974,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       for (let i = 0; i <= n; i++) p.push(rc.getPointAt(((lerp(a, e, i / n) % 1) + 1) % 1));
       q.add(m, new THREE.TubeGeometry(curve(p), n, r, 14));
     };
-  const grip = fut ? K.low : K.rim;
+  const grip = bare ? K.rimS : fut ? K.low : K.rim;
   arc(-0.13, 0.13, 0.0165, K.rimS, 40);
   arc(0.13, 0.37, 0.0178, grip, 40);
   arc(0.37, 0.63, 0.0165, K.t.t === 'carbon' ? K.carbon : K.rimS, 40);

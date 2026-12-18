@@ -309,7 +309,16 @@ function getCar(id, lite) {
 // the player's chosen plate; 'auto' keeps each car's home country
 const home = (c) => c.plate || 'jp',
   plateStyle = (c) => (PLATES[set.plate] ? set.plate : home(c)),
-  PT = { hayate: '07-77', suiren: '55-30', raijin: '06-66', sylph: '00-01', zephyr: '33-90', akuma: '17-86', tengu: '09-09' };
+  PT = {
+    homura: '20-30',
+    hayate: '07-77',
+    suiren: '55-30',
+    raijin: '06-66',
+    sylph: '00-01',
+    zephyr: '33-90',
+    akuma: '17-86',
+    tengu: '09-09',
+  };
 function dress(u, c) {
   setPlate(u, plateStyle(c), set.ptext || (plateStyle(c) === home(c) ? PT[c.id] : ''));
 }
@@ -324,6 +333,8 @@ const mod = (id) => set.mods[id] || {},
     hyper: 'Swan neck',
     twin: 'Twin deck',
     loop: 'Loop',
+    hoop: 'Hoop',
+    arrow: 'Arrow',
   },
   TINT = [
     ['Clear', 0.34],
@@ -400,6 +411,8 @@ function outfit(u, c) {
     K.lum?.color.set(m.lum || u.K0[2]).multiplyScalar(0.85);
   }
   setFinish(u, m.fin || c.finish);
+  if (u.topG) u.topG.visible = m.top === 'on';
+  if (u.hood) u.hood.material = m.hood === 'carbon' ? u.carbonM : u.paint;
   u.pane.opacity = TINT[m.tint ?? 1][1];
   u.ride = RIDE[m.ride || 0][1] * (c.archGap ?? 0.038);
 }
@@ -443,7 +456,8 @@ function glowUnder() {
   u.uS.value.set(a.hw * 2 + 2.6, a.hl * 2 + 2.2);
   u.uI.value = theme.night ? 0.6 : theme.id === 'canyon' || set.track === 'canyon' ? 0.16 : 0.3;
   neon.scale.set(u.uS.value.x, 1, u.uS.value.y);
-  neon.position.y = 0.03;
+  // almost on the asphalt: any higher and the sheet hides the bottom of the tyres
+  neon.position.y = 0.005;
   neon.onBeforeRender = () => {
     u.uO.value = a.s % 500;
   };
@@ -676,6 +690,17 @@ function spawn(t, s, dirn = 1) {
     hkN: 0,
     quick: 0,
   });
+  t.gh = t.pull = t.warn = 0;
+  if (theme.two) {
+    // shared road: own lane on the left, oncoming on the right, with room between cars
+    t.lane = dirn < 0 ? 1 : 0;
+    t.lat = laneX(t.lane);
+    t.v0 = t.v = dirn < 0 ? 16 + Math.random() * 3 : 15.5 + Math.random() * 3;
+    t.sig = 1e9;
+    for (let k = 0; k < 12 && traffic.some((o) => o !== t && o.dir === dirn && Math.abs(o.s - t.s) < (dirn < 0 ? 110 : 150)); k++)
+      t.s += 60;
+    return true;
+  }
   if (dirn < 0) {
     t.oppLane = (Math.random() * theme.lanes) | 0;
     t.lat = world.opp + laneX(t.oppLane);
@@ -701,6 +726,16 @@ function spawn(t, s, dirn = 1) {
 }
 function initTraffic(s0) {
   traffic = [];
+  if (theme.two) {
+    const [a, b] = theme.flow;
+    for (let i = 0; i < a + b; i++) {
+      const t = {},
+        k = i < a ? i / a : (i - a) / b;
+      spawn(t, s0 + (i < a ? 210 : 420) + k * 1050 + Math.random() * 60, i < a ? 1 : -1);
+      traffic.push(t);
+    }
+    return;
+  }
   const n = Math.round(30 * theme.traffic);
   for (let i = 0; i < n; i++) {
     const t = {};
@@ -715,9 +750,30 @@ function initTraffic(s0) {
 }
 const dm = new THREE.Object3D(),
   dc = new THREE.Color();
+// a driver coming toward you: slows, flashes its horn and hugs the edge if you are in its lane
+function oncoming(t, dt) {
+  const p = G.me,
+    d = t.s - p.s,
+    bad = d > 0 && d < 130 && p.lat > -0.6;
+  let v = t.v0;
+  if (t.gh > 0) {
+    t.gh -= dt;
+    v = 0;
+  } else if (bad) {
+    v = t.v0 * (d < 70 ? 0.35 : 0.7);
+    if (!t.warn && d < 110 && G.state === 'race') {
+      t.warn = 1;
+      snd.horn(0.5, 1);
+    }
+  }
+  for (const o of traffic) if (o !== t && o.dir < 0 && o.s < t.s && t.s - o.s < o.hl + t.hl + 9) v = Math.min(v, o.v * 0.9);
+  t.v = damp(t.v, v, t.v > v ? 2.6 : 0.8, dt);
+  t.lat = damp(t.lat, laneX(1) + (bad || t.gh > 0 ? 0.55 : 0), 3, dt);
+}
 function stepTraffic(dt, ref) {
   for (const t of traffic) {
     if (t.dir < 0) {
+      if (theme.two) oncoming(t, dt);
       t.s -= t.v * dt;
       if (t.s < ref - 180) spawn(t, ref + 1250 + Math.random() * 120, -1);
       continue;
@@ -737,6 +793,10 @@ function stepTraffic(dt, ref) {
         }
       }
     let v = t.v0;
+    if (t.pull > 0) {
+      t.pull -= dt;
+      v *= 0.55;
+    }
     if (lead && gap < 30) v = Math.min(v, Math.max(0, lead.v - (12 - gap) * 0.4));
     if (t.bc > 0) {
       t.bc -= dt;
@@ -764,7 +824,7 @@ function stepTraffic(dt, ref) {
         t.sig = 8 + Math.random() * 16;
       }
     }
-    const e = laneX(t.lane) - t.lat;
+    const e = laneX(t.lane) - (t.pull > 0 ? 0.6 : 0) - t.lat;
     const qk = t.quick > 0;
     if (qk) t.quick -= dt;
     t.latV += (e * (qk ? 7 : 3) - t.latV * (qk ? 4.8 : 3.4)) * dt;
@@ -783,14 +843,14 @@ function drawTraffic() {
     };
   const blob = (s, lat, yaw, w, l) => {
     if (b >= NI) return;
-    place(dm, s, lat, yaw, 0.018);
+    place(dm, s, lat, yaw, 0.004);
     dm.scale.set(w, 1, l);
     dm.updateMatrix();
     blobs.setMatrixAt(b++, dm.matrix);
   };
   const glow = (s, lat, w, l, c) => {
     if (!night || p >= NI * 2) return;
-    place(dm, s, lat, 0, 0.03);
+    place(dm, s, lat, 0, 0.006);
     dm.scale.set(w, 1, l);
     dm.updateMatrix();
     pool.setMatrixAt(p, dm.matrix);
@@ -885,7 +945,7 @@ function start() {
           .sort(() => Math.random() - 0.5)
           .slice(0, 5)
       : [];
-  G.me = new Actor(set.car, 40, n > 3 ? 1 : 1);
+  G.me = new Actor(set.car, 40, theme.two ? 0 : 1);
   G.me.me = true;
   G.cars = [G.me];
   glowUnder();
@@ -952,11 +1012,41 @@ function hit(k, o, side) {
     v = new V3(Math.sin(a.h), 0, -Math.cos(a.h)).multiplyScalar(me.v);
   spark(p, v, (14 + k * 40) | 0);
 }
+// contact with an oncoming car
+function headOn(o, p) {
+  const ds = o.s - p.s,
+    al = Math.abs(o.lat - p.lat),
+    as = Math.abs(ds);
+  if (p.cool > 0) return;
+  if (as < p.hl + o.hl && al < p.hw + o.hw - 0.1) {
+    const graze = al > (p.hw + o.hw) * 0.72;
+    o.gh = 2.2;
+    o.nm = 2;
+    o.v *= graze ? 0.6 : 0.1;
+    p.v *= graze ? 0.8 : 0.22;
+    p.lane = 0;
+    p.latV = -5;
+    p.cool = graze ? 0.4 : 0.9;
+    G.nos = Math.max(0, G.nos - (graze ? 0.1 : 0.35));
+    hit(graze ? 0.5 : 1, o, graze ? 1 : 0);
+    toast(graze ? 'Clipped an oncoming car' : 'Head-on!');
+  } else if (ds > 0) o.nm = 1;
+  else if (o.nm === 1) {
+    o.nm = 2;
+    // squeezing back in just ahead of it counts
+    if ((al < 2.75 || time - (p.over2 ?? -9) < 1.4) && p.v > 14 && p.cool <= 0) near(o, o.lat - p.lat);
+  }
+}
 function collide(dt) {
   const p = G.me;
   p.cool -= dt;
+  if (theme.two && p.lat > 0.3) p.over2 = time;
   for (const o of G.all) {
-    if (o === p || o.dir === -1) continue;
+    if (o === p) continue;
+    if (o.dir === -1) {
+      if (theme.two) headOn(o, p);
+      continue;
+    }
     const ds = o.s - p.s,
       dl = o.lat - p.lat,
       W = p.hw + o.hw - 0.1,
@@ -1020,7 +1110,28 @@ function ai(a, dt) {
       }
     return [g, lead];
   };
-  if (a.think <= 0 && Math.abs(a.lat - laneX(a.lane)) < 0.6) {
+  let panic = false;
+  if (theme.two) {
+    // only use the oncoming lane when it is clear for long enough to finish the pass
+    const busy = (l, back, fwd) =>
+        G.all.some((o) => o !== a && o.dir !== -1 && Math.abs(o.lat - laneX(l)) < 1.9 && o.s > a.s - back && o.s < a.s + fwd),
+      clear = (t) => !traffic.some((o) => o.dir < 0 && o.s > a.s - 4 && o.s - a.s < (a.v + o.v + 2) * t);
+    if (a.lane === 1) {
+      if (!busy(0, a.hl * 2 + 2, a.hl * 2 + 3)) a.lane = 0;
+      else if (!clear(1.9)) panic = true;
+    } else if (a.think <= 0 && Math.abs(a.lat - laneX(0)) < 0.5) {
+      a.think = 0.25 + Math.random() * 0.3;
+      const [g, o] = gapIn(0);
+      if (o && g < 26 && o.v < a.v + 3 && !busy(1, 14, 26) && clear(5)) a.lane = 1;
+    }
+    for (const o of traffic)
+      if (o.dir < 0 && !(o.gh > 0) && Math.abs(o.s - a.s) < o.hl + a.hl && Math.abs(o.lat - a.lat) < o.hw + a.hw - 0.1) {
+        o.gh = 2;
+        o.v *= 0.2;
+        a.v *= 0.4;
+        a.lane = 0;
+      }
+  } else if (a.think <= 0 && Math.abs(a.lat - laneX(a.lane)) < 0.6) {
     a.think = 0.16 + Math.random() * 0.14;
     const here = gapIn(a.lane)[0];
     let bl = a.lane,
@@ -1077,6 +1188,11 @@ function ai(a, dt) {
       th = 0;
       br = clamp(dv * 0.09 + (g < 3 ? 0.4 : 0), 0, 1);
     }
+  }
+  if (panic) {
+    // no room to slot in: drop back behind the car alongside
+    th = 0;
+    br = 0.9;
   }
   if (a.bc > 0) {
     a.bc -= dt;
@@ -1177,6 +1293,15 @@ function answer(o) {
     o.bc = 1.15;
     toast('Brake check!');
     snd.horn(0.6, 1);
+    return;
+  }
+  if (theme.two) {
+    // nobody swerves into oncoming traffic; slower cars tuck in to the left instead
+    if (o.spec) toast('Ignored you');
+    else {
+      o.pull = 6;
+      toast('Letting you by');
+    }
     return;
   }
   const c = (Math.random() < 0.5 ? [-1, 1] : [1, -1]).map((d) => o.lane + d).filter((l) => roomy(o, l));
@@ -1900,11 +2025,11 @@ function dash(p, e, mx, pr) {
       g.stroke();
     }
     G.all
-      .filter((o) => o !== p && o.dir !== -1 && o.s - p.s > -8 && o.s - p.s < 130)
+      .filter((o) => o !== p && (o.dir !== -1 || theme.two) && o.s - p.s > -8 && o.s - p.s < 130)
       .sort((a, b) => b.s - a.s)
       .forEach((o) => {
         const [x, y, k] = X(o.lat, o.s - p.s);
-        g.fillStyle = o.spec ? '#ff5a46' : '#b8c6ce';
+        g.fillStyle = o.spec ? '#ff5a46' : o.dir === -1 ? '#ffd24a' : '#b8c6ce';
         g.beginPath();
         g.roundRect(x - 54 * k, y - 64 * k, 108 * k, 62 * k, 10 * k);
         g.fill();
@@ -2495,6 +2620,28 @@ function renderGarage() {
         RIDE.map((q, i) => [i, q[0]]),
         m.ride || 0,
       ) +
+      (c.hoodOpt
+        ? picks(
+            'Hood',
+            'hood',
+            [
+              ['', 'Painted'],
+              ['carbon', 'Carbon'],
+            ],
+            m.hood || '',
+          )
+        : '') +
+      (c.targa
+        ? picks(
+            'Roof',
+            'top',
+            [
+              ['', 'Off'],
+              ['on', 'On'],
+            ],
+            m.top || '',
+          )
+        : '') +
       (c.pop
         ? picks(
             'Headlights',

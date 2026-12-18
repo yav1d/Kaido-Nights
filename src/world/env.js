@@ -113,6 +113,47 @@ export const THEMES = {
     grade: { lift: [0.01, 0.008, 0.004], gain: [1.04, 1, 0.94], sat: 0.96 },
     traffic: 0.75,
   },
+  touge: {
+    name: 'Kirigami Touge',
+    desc: 'Two-lane mountain pass, oncoming traffic',
+    km: 6,
+    lanes: 2,
+    // one shared road: you drive on the left, the right lane comes toward you
+    two: 1,
+    // cars going your way, cars coming at you
+    flow: [4, 6],
+    lw: 3.3,
+    shL: 0.7,
+    shR: 0.75,
+    curves: [
+      [0.92, 98, 0],
+      [0.34, 47, 0.9],
+    ],
+    hills: [
+      [42, 700, 0],
+      [5, 130, 1],
+    ],
+    top: C(0x54789f, 0.8),
+    mid: C(0xb4c3cc, 0.92),
+    hor: C(0xf2d6b6, 1.05),
+    sun: C(0xffdcae, 22),
+    sunDir: [0.78, 0.46, 0.2],
+    cloud: C(0xf4e6dc, 0.95),
+    cloudAmt: 0.42,
+    stars: 0,
+    fog: C(0xb3bcbd, 0.74),
+    fogD: 0.0021,
+    dir: C(0xffdfb6, 2.9),
+    hemi: [C(0xa3b8cf), C(0x4b5238), 1.15],
+    env: 0.95,
+    lampI: 0,
+    lampC: C(0xffffff),
+    night: 0,
+    exp: 0.94,
+    bloom: 0.14,
+    grade: { lift: [0.008, 0.012, 0.016], gain: [1.02, 1, 0.97], sat: 1.04 },
+    traffic: 0.2,
+  },
 };
 export function makeSky(t) {
   const u = {
@@ -198,6 +239,22 @@ export function makeSkyline(t, id) {
             n = fbm(Math.cos(a) * (4 + l * 3) + 20, Math.sin(a) * (4 + l * 3) + l * 9 + 20, 5);
           const m = clamp((n - 0.45) * 9);
           g.lineTo(x, h - (22 - l * 5) - m * (90 - l * 26) - n * 24);
+        }
+        g.lineTo(w, h);
+        g.fill();
+      }
+      return;
+    }
+    if (id === 'touge') {
+      // misty ridgelines, paler the further away they are
+      for (let l = 0; l < 4; l++) {
+        g.fillStyle = ['rgba(150,166,180,.6)', 'rgba(122,142,154,.75)', 'rgba(92,114,116,.85)', 'rgba(66,86,74,.95)'][l];
+        g.beginPath();
+        g.moveTo(0, h);
+        for (let x = 0; x <= w; x += 5) {
+          const a = (x / w) * Math.PI * 2,
+            n = fbm(Math.cos(a) * (2.2 + l * 1.6) + 40 + l * 7, Math.sin(a) * (2.2 + l * 1.6) + 40, 5);
+          g.lineTo(x, h - Math.max(6, (n - 0.2) * (330 - l * 62)));
         }
         g.lineTo(w, h);
         g.fill();
@@ -358,6 +415,28 @@ export function textures() {
       });
     return { map: tex(draw(false)), em: tex(draw(true)) };
   });
+  // a tall cedar seen side-on: drooping tiers of needles around a trunk
+  T.cedar = tex(
+    canvas(512, 1024, (g) => {
+      const R = rng(21);
+      g.fillStyle = '#4a3a2c';
+      g.fillRect(250, 60, 12, 964);
+      for (let y = 18; y < 985; y += 5) {
+        const k = y / 985,
+          w = 10 + 225 * k ** 0.8 * (0.72 + 0.28 * Math.sin(y * 0.11 + Math.sin(y * 0.031) * 3));
+        for (let j = 0; j < 11; j++) {
+          const x = 256 + (R() * 2 - 1) * w,
+            e = Math.abs(x - 256) / w,
+            v = 0.5 + 0.5 * R() + 0.25 * e,
+            r = 7 + 15 * k * (0.5 + R());
+          g.fillStyle = `rgb(${88 * v},${122 * v},${72 * v})`;
+          g.beginPath();
+          g.ellipse(x, y + e * 34 * k, r, r * 0.42, (x < 256 ? -1 : 1) * 0.5, 0, 7);
+          g.fill();
+        }
+      }
+    }),
+  );
   T.leaf = tex(
     canvas(512, 512, (g) => {
       const R = rng(8);

@@ -38,7 +38,7 @@ class Geo {
 }
 // Every static vertex carries a "road" attribute (distance in chunk, lateral, height):
 // the shader draws lane paint, wear and street-lamp pools analytically from it.
-const FRAG_HEAD = `varying vec3 vRoad;varying float vUp;uniform vec3 uLamp;uniform vec2 uLat;uniform float uH,uN,uLW,uOpp,uDes;
+const FRAG_HEAD = `varying vec3 vRoad;varying float vUp;uniform vec3 uLamp;uniform vec2 uLat;uniform float uH,uN,uLW,uOpp,uDes,uTwo;
 float lampE(float lat){float ds=mod(vRoad.x+20.,40.)-20.,dl=vRoad.y-lat,dh=max(uH-vRoad.z,0.);float d2=ds*ds+dl*dl+dh*dh+.6;return pow(dh/sqrt(d2),1.6)/d2;}
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
@@ -56,9 +56,10 @@ float crack=(1.-smoothstep(0.,.035,abs(vn(ruv*vec2(1.1,.55))-.5)))*smoothstep(.6
 col*=1.-.2*step(.93,h21(floor(vec2(ln,vRoad.x/10.))))*inL;
 float mk=band(lat+hw,.2)+band(lat-hw,.2);
 float sx=mod(vRoad.x,20.),ay=fwidth(vRoad.x)+1e-4,dsh=clamp((8.-sx)/ay+.5,0.,1.)*clamp(sx/ay+.5,0.,1.);
-float lk=floor(ln+.5);if(lk>.5&&lk<uN-.5)mk+=band((ln-lk)*uLW,.16)*dsh;
+float lk=floor(ln+.5);if(lk>.5&&lk<uN-.5)mk+=band((ln-lk)*uLW,.16)*max(dsh,uTwo);
 float wear=mix(.72,1.,smoothstep(.28,.5,vn(ruv*9.)+t1.r*.35-.1))*mix(.82,1.,vn(ruv*vec2(1.,.2)));
 vec3 mc=uDes>.5&&abs(lat-hw)<.6&&sideO<.5?vec3(.78,.52,.1):vec3(.74,.74,.7);
+if(uTwo>.5&&abs(lat)<.5)mc=vec3(.82,.5,.07);
 mk=clamp(mk,0.,1.)*wear;col=mix(col,mc,mk);diffuseColor.rgb*=col;`;
 export class World {
   constructor(scene, track, theme, id) {
@@ -75,7 +76,8 @@ export class World {
     this.L = -this.half - t.shL;
     this.R = this.half + t.shR;
     this.med = id === 'sunset' ? 5 : 1.2;
-    this.opp = this.R + this.med + t.shR + this.half;
+    // a two-way road has no second carriageway
+    this.opp = t.two ? 1e5 : this.R + this.med + t.shR + this.half;
     this.lampLat = this.L - 0.4;
     this.lampH = 9.2;
     this.U = {
@@ -86,6 +88,7 @@ export class World {
       uLW: { value: t.lw },
       uOpp: { value: this.opp },
       uDes: { value: id === 'canyon' ? 1 : 0 },
+      uTwo: { value: t.two ? 1 : 0 },
     };
     const S = (o) => this.patch(new THREE.MeshStandardMaterial({ vertexColors: true, ...o })),
       m = (this.mat = {
@@ -107,6 +110,7 @@ export class World {
         water: S({ color: id === 'midnight' ? 0x05080d : 0x2b3a47, roughness: 0.16, metalness: 0.1 }),
         glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
         leaf: S({ map: T.leaf, alphaTest: 0.45, side: 2, roughness: 1 }),
+        cedar: S({ map: T.cedar, alphaTest: 0.45, side: 2, roughness: 1 }),
         bush: S({ map: T.bush, alphaTest: 0.4, side: 2, roughness: 1 }),
       });
     T.facade.forEach(
@@ -136,6 +140,12 @@ export class World {
         'attribute vec3 road;varying vec3 vRoad;varying float vUp;\n' +
         s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad=road;vUp=normal.y;');
       let f = FRAG_HEAD + s.fragmentShader;
+      // tree cards are lit as one round crown, not as flat planes
+      if (this.t.two && m.alphaTest)
+        f = f.replace(
+          '#include <normal_fragment_begin>',
+          'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;float faceDirection=1.;',
+        );
       f = f.replace('#include <lights_fragment_begin>', () =>
         THREE.ShaderChunk.lights_fragment_begin.replaceAll('NUM_POINT_LIGHTS > 0', 'NUM_POINT_LIGHTS > 99'),
       );
@@ -153,7 +163,7 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
           );
       s.fragmentShader = f;
     };
-    m.customProgramCacheKey = () => 'w' + (road ? 1 : 0);
+    m.customProgramCacheKey = () => 'w' + (road ? 1 : 0) + (this.t.two && m.alphaTest ? 't' : '');
     return m;
   }
   /* ---- builders, all relative to the chunk origin ---- */
@@ -474,23 +484,24 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
       s1,
       4,
     );
-    this.ribbon(
-      'road',
-      [
-        [c.ol, 0],
-        [c.O, 0],
-      ],
-      s0,
-      s1,
-      8,
-    );
+    if (!t.two)
+      this.ribbon(
+        'road',
+        [
+          [c.ol, 0],
+          [c.O, 0],
+        ],
+        s0,
+        s1,
+        8,
+      );
     this[id](c);
     if (this.finish >= s0 && this.finish < s1) this.gate(this.finish);
     const grp = new THREE.Group();
     for (const k in this.b) {
       const m = new THREE.Mesh(this.b[k].build(), this.mat[k]);
       m.receiveShadow = !/glow|water|^n/.test(k);
-      m.castShadow = /conc|metal|leaf|bush|paint/.test(k);
+      m.castShadow = /conc|metal|leaf|cedar|bush|paint/.test(k);
       grp.add(m);
     }
     grp.position.copy(this.o);
@@ -845,6 +856,238 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
         c = [0.2, 0.14, 0.1];
       this.rod('paint', this.P(s, l, h - 1), this.P(s, l, h + 9), 0.16, 0.11, 6, c);
       this.box('paint', s, l, h + 8, 2.6, 0.14, 0.14, { c });
+    }
+  }
+  // mountain pass: the hill climbs on the left and falls away on the right
+  touge({ s0, s1, R, i, L, Rr }) {
+    const a = {},
+      near = [];
+    for (let s = Math.max(0, s0 - 260); s <= s1 + 260; s += 4) {
+      this.tr.at(s, a);
+      near.push([a.x, a.z, a.y]);
+    }
+    // distance to the closest bit of road, and the road height there (smoothly blended between bends)
+    const road = (x, z) => {
+        let m = 1e9,
+          w = 0,
+          y = 0;
+        for (const q of near) {
+          const d = (q[0] - x) ** 2 + (q[1] - z) ** 2,
+            k = 1 / (d * d + 1);
+          if (d < m) m = d;
+          w += k;
+          y += k * q[2];
+        }
+        return [Math.sqrt(m), y / w];
+      },
+      ground = (x, z, sd) => {
+        const [d, y] = road(x, z),
+          e = Math.max(0, d - (sd < 0 ? -L : Rr)),
+          n = fbm(x / 38 + 400, z / 38 + 4000, 4) - 0.5,
+          b = fbm(x / 170 + 90, z / 170 + 900, 3) - 0.5,
+          f = fbm(x / 7 + 700, z / 7 + 7000, 2) - 0.5;
+        return (
+          y -
+          0.06 +
+          (sd < 0
+            ? // cut bank, then a wooded slope
+              smooth(0.8, 6, e) * 2.2 +
+              Math.max(0, e - 3) * 0.62 * (1 - 0.35 * smooth(40, 160, e)) +
+              smooth(4, 30, e) * (n * 13 + b * 34)
+            : // narrow verge, then the valley, rising again far away
+              -0.66 * Math.max(0, Math.min(e, 85) - 1.6) + smooth(4, 30, e) * (n * 12 + b * 26) + smooth(110, 260, e) * 70) +
+          smooth(0.6, 5, e) * f * 0.7
+        );
+      },
+      at = (s, l) => {
+        this.tr.at(s, a);
+        const x = a.x + Math.cos(a.h) * l,
+          z = a.z + Math.sin(a.h) * l;
+        return [x, z];
+      },
+      lats = [0, 1, 2.4, 4.2, 6.5, 9.5, 13.5, 19, 26, 35, 46, 60, 80, 108, 150, 215],
+      n = 25,
+      m = lats.length,
+      g = this.g('ground'),
+      o = this.o;
+    for (const sd of [-1, 1]) {
+      const ed = sd < 0 ? L : Rr,
+        grid = [],
+        base = g.p.length / 3;
+      for (let k = 0; k <= n; k++) {
+        const s = lerp(s0, s1, k / n);
+        let stop = 0,
+          last = null;
+        for (let b = 0; b < m; b++) {
+          const l = ed + sd * lats[b];
+          let v = last;
+          const cut = stop;
+          if (!stop) {
+            const [x, z] = at(s, l),
+              h = b ? ground(x, z, sd) : this.tr.at(s, a).y - 0.03,
+              e = 0.8,
+              dx = (ground(x + e, z, sd) - ground(x - e, z, sd)) / (2 * e),
+              dz = (ground(x, z + e, sd) - ground(x, z - e, sd)) / (2 * e),
+              N = new V3(-dx, 1, -dz).normalize(),
+              // steep faces show earth, flatter ground is mossy
+              q = clamp((1 - N.y) * 2.2),
+              c = [lerp(0.62, 0.66, q), lerp(0.7, 0.56, q), lerp(0.42, 0.42, q)];
+            v = last = [x, h, z, N, c, l];
+            // past the halfway line to the next bend, that bend's own ground takes over
+            if (road(x, z)[0] < Math.abs(l) - 1.5) stop = 1;
+          }
+          grid.push([v[0], v[1], v[2], 0, 0, 0, cut]);
+          g.v(v[0] - o.x, v[1] - o.y, v[2] - o.z, v[3].x, v[3].y, v[3].z, v[0] * 0.11, v[2] * 0.11, v[4], s - s0, v[5], 0);
+        }
+      }
+      for (let k = 0; k < n; k++)
+        for (let b = 0; b < m - 1; b++) {
+          const q = base + k * m + b,
+            r = q + m;
+          sd > 0 ? g.i.push(q, q + 1, r + 1, q, r + 1, r) : g.i.push(q, r + 1, q + 1, q, r, r + 1);
+        }
+      // everything that grows stands on the mesh itself, so nothing floats
+      const put = (d, fn) => {
+        const s = s0 + R() * CH,
+          r = clamp(((s - s0) / CH) * n, 0, n - 0.001),
+          r0 = r | 0;
+        let b = 0;
+        while (b < m - 2 && lats[b + 1] < d) b++;
+        const t = clamp((d - lats[b]) / (lats[b + 1] - lats[b])),
+          q = (i, j) => grid[i * m + j],
+          c = [q(r0, b), q(r0, b + 1), q(r0 + 1, b), q(r0 + 1, b + 1)];
+        if (c.some((v) => v[6])) return;
+        const h = lerp(lerp(c[0][1], c[1][1], t), lerp(c[2][1], c[3][1], t), r - r0);
+        fn(s, ed + sd * d, h - this.tr.at(s, a).y);
+      };
+      for (let k = 0; k < 210; k++) {
+        const far = k > 110;
+        put((sd < 0 ? 5.5 : 4) + (far ? 25 + R() * 150 : R() ** 1.5 * 60), (s, l, h) => {
+          const t = R(),
+            q = 0.8 + R() * 0.45;
+          if (t < 0.68 || far) {
+            const z = 10 + R() * 9;
+            this.tree('cedar', s, l, h - 0.5, z * 0.46, z, far && t > 0.8 ? [1.9 * q, 1.0 * q, 0.5 * q] : [q, q, q], R);
+          } else {
+            const z = 5.5 + R() * 4.5,
+              c = t < 0.8 ? [1.9 * q, 0.95 * q, 0.35 * q] : t < 0.9 ? [1.9 * q, 0.5 * q, 0.3 * q] : [1.7 * q, 1.45 * q, 0.5 * q];
+            this.rod('paint', this.P(s, l, h - 0.6), this.P(s, l, h + z * 0.6), 0.15, 0.07, 5, [0.17, 0.13, 0.1]);
+            this.tree('leaf', s, l, h + z * 0.22, z * 0.95, z * 0.85, c, R);
+          }
+        });
+      }
+      for (let k = 0; k < 110; k++)
+        put(1.6 + R() ** 1.8 * 30, (s, l, h) => {
+          const z = 0.5 + R() * 1.1,
+            q = 0.7 + R() * 0.5;
+          this.card('bush', s, l, h - 0.12, z * 1.6, z, [q * 0.85, q, q * 0.55], R);
+        });
+      for (let k = 0; k < 6; k++) put(3 + R() * 30, (s, l, h) => this.rock(s, l, h - 0.25, 0.4 + R() * R() * 2.2, R));
+    }
+    // guardrail along the drop, retaining wall against the hill
+    this.rail(Rr + 0.45, s0, s1, -1);
+    if (MOD(i, 5) < 3)
+      this.ribbon(
+        'conc',
+        [
+          [L - 2.4, 2.9],
+          [L - 1.15, 2.8],
+          [L - 0.75, -0.2],
+        ],
+        s0,
+        s1,
+        4,
+        { c: [0.62, 0.64, 0.6], us: 0.22, vs: 0.22 },
+      );
+    // gutter
+    this.ribbon(
+      'conc',
+      [
+        [L - 0.75, 0.02],
+        [L - 0.1, 0.02],
+      ],
+      s0,
+      s1,
+      4,
+      { c: [0.5, 0.5, 0.48], us: 0.3, vs: 0.1 },
+    );
+    for (let s = s0 + 6; s < s1; s += 12) {
+      const k = this.tr.at(s, a).k;
+      // chevrons on the outside of every tight bend
+      if (Math.abs(k) > 0.0075) {
+        const out = k > 0 ? -1 : 1;
+        this.arrow(s, out < 0 ? L - 0.66 : Rr + 0.34, out);
+      } else {
+        this.box('paint', s, Rr + 0.3, 0, 0.09, 0.85, 0.09, { c: [0.85, 0.85, 0.82] });
+        this.box('glow', s - 0.05, Rr + 0.3, 0.68, 0.07, 0.07, 0.03, { c: [1.5, 0.55, 0.08] });
+      }
+    }
+    // convex mirrors where the road bends away
+    for (let s = s0 + 20; s < s1; s += 20) {
+      const k0 = Math.abs(this.tr.at(s - 20, a).k),
+        k1 = this.tr.at(s, a).k,
+        k2 = Math.abs(this.tr.at(s + 20, a).k);
+      if (Math.abs(k1) < 0.009 || Math.abs(k1) < k0 || Math.abs(k1) < k2) continue;
+      const l = k1 > 0 ? L - 1 : Rr + 1,
+        c = [0.85, 0.3, 0.03],
+        h = k1 > 0 && MOD(i, 5) < 3 ? 2.6 : -0.3;
+      this.rod('paint', this.P(s, l, h), this.P(s, l, 3.9), 0.05, 0.05, 7, c);
+      const p = this.P(s, l, 3.6),
+        f = this.P(s - 1, l - Math.sign(l) * 0.5, 3.5)
+          .sub(p)
+          .normalize();
+      this.rod('paint', p.clone().addScaledVector(f, 0.02), p.clone().addScaledVector(f, 0.08), 0.5, 0.5, 20, c);
+      this.disc('metal', p.clone().addScaledVector(f, 0.1), f, 0.44, [0.95, 1, 1.05]);
+      this.disc('paint', p, f.clone().negate(), 0.5, c);
+    }
+    // power line through the trees
+    for (let s = s0 + 30; s < s1; s += 50)
+      this.rod('paint', this.P(s, L - 3.4, 0), this.P(s, L - 3.4, 8.6), 0.13, 0.1, 6, [0.36, 0.35, 0.33]);
+    for (const h of [8, 8.4])
+      this.ribbon(
+        'paint',
+        [
+          [L - 3.45, h],
+          [L - 3.4, h + 0.04],
+          [L - 3.35, h],
+        ],
+        s0,
+        s1,
+        10,
+        { c: [0.05, 0.05, 0.06] },
+      );
+  }
+  // crossed cards with outward normals, so light wraps around the crown
+  tree(k, s, l, h, w, ht, c, R) {
+    const g = this.g(k),
+      o = this.P(s, l, h),
+      a0 = R() * 3;
+    for (let i = 0; i < 3; i++) {
+      const a = a0 + i * 1.047,
+        x = Math.cos(a),
+        z = Math.sin(a),
+        e = w / 2,
+        d = [c[0] * 0.62, c[1] * 0.62, c[2] * 0.62],
+        b = g.v(o.x - x * e, o.y, o.z - z * e, -x * 0.9, 0.35, -z * 0.9, 0, 0, d, 0, -99, h);
+      g.v(o.x + x * e, o.y, o.z + z * e, x * 0.9, 0.35, z * 0.9, 1, 0, d, 0, -99, h);
+      g.v(o.x + x * e, o.y + ht, o.z + z * e, x * 0.6, 0.8, z * 0.6, 1, 1, c, 0, -99, h);
+      g.v(o.x - x * e, o.y + ht, o.z - z * e, -x * 0.6, 0.8, -z * 0.6, 0, 1, c, 0, -99, h);
+      g.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+  }
+  disc(k, p, n, r, c) {
+    const g = this.g(k),
+      x = new V3(0, 1, 0).cross(n).normalize(),
+      y = n.clone().cross(x),
+      b = g.v(p.x, p.y, p.z, n.x, n.y, n.z, 0.5, 0.5, c, 0, -99, 0);
+    for (let i = 0; i <= 24; i++) {
+      const t = (i / 24) * 6.2832,
+        q = p
+          .clone()
+          .addScaledVector(x, Math.cos(t) * r)
+          .addScaledVector(y, Math.sin(t) * r);
+      g.v(q.x, q.y, q.z, n.x, n.y, n.z, 0, 0, c, 0, -99, 0);
+      if (i) g.i.push(b, b + i, b + i + 1);
     }
   }
   arrow(s, l, out) {
