@@ -30,13 +30,25 @@ Useful words to search in `src/main.js`: `function drive`, `function ai`, `funct
 
 ## Keys
 
-W gas, S brake, A and D change lane, Space nitrous, Shift gear up, Ctrl (or Q) gear down,
-E horn and light flash, C camera, R look back, H hide display, F full screen, G garage, Esc pause.
+W gas, S brake, A and D change lane, Space nitrous (and the slipstream slingshot, if set to Space),
+Shift gear up, Ctrl (or Q) gear down, E horn and light flash, C camera, R look back, hold a mouse
+button and drag to look around, H hide display, F full screen, G garage, Esc pause.
 
 ## Rebuild after a change
 
-Needs Node.js. Run `npm install` once, then `npm run build`. It writes `kaido-nights.html`
-and `dist/index.html`.
+Needs Node.js. Run `npm install` once, then `npm run build`. It writes two versions:
+
+- `kaido-nights.html`: one file with every car body inside (about 14 MB). Works offline.
+- `dist/index.html` plus `dist/scans/`: a small page that fetches each car body only when it
+  is needed, behind a loading screen with a preview of the road. Serve the whole `dist` folder.
+
+## 3D models
+
+Several car bodies come from Sketchfab models, converted and stripped of badges. Their authors and
+licenses are listed in the game's Credits tab (from the `credit` field in `src/cars/specs.js`).
+Some are licensed for non-commercial use only (CC BY-NC and CC BY-NC-SA). Two use the Sketchfab
+Standard license, which does not allow redistributing the model in a free download, so check those
+before sharing the game widely.
 
 ## Third-party code
 

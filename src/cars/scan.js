@@ -2,48 +2,110 @@
 // template the cabin is fitted to, the shadow caster and the distant silhouette.
 import * as THREE from 'three';
 import tsurugi from './scans/tsurugi.bin';
-const FILES = { tsurugi },
+import falke from './scans/falke.bin';
+import basalt from './scans/basalt.bin';
+import sidewinder from './scans/sidewinder.bin';
+import soprano from './scans/soprano.bin';
+import corsaro from './scans/corsaro.bin';
+import ostro from './scans/ostro.bin';
+import helix from './scans/helix.bin';
+import brisa from './scans/brisa.bin';
+import raijin from './scans/raijin.bin';
+import vortex from './scans/vortex.bin';
+import kestrel from './scans/kestrel.bin';
+import saetta from './scans/saetta.bin';
+import kazan from './scans/kazan.bin';
+import shiro from './scans/shiro.bin';
+import homura from './scans/homura.bin';
+import hayate from './scans/hayate.bin';
+import varan from './scans/varan.bin';
+import zefiro from './scans/zefiro.bin';
+const FILES = {
+    tsurugi,
+    falke,
+    basalt,
+    sidewinder,
+    soprano,
+    corsaro,
+    ostro,
+    helix,
+    brisa,
+    raijin,
+    vortex,
+    kestrel,
+    saetta,
+    kazan,
+    shiro,
+    homura,
+    hayate,
+    varan,
+    zefiro,
+  },
   SCAN = {};
-export async function loadScans() {
-  for (const [id, gz] of Object.entries(FILES)) {
-    const buf = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
-      n = new Uint32Array(buf, 0, 1)[0],
-      H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))),
-      at = 4 + n + ((4 - (n % 4)) % 4);
-    const tex = await Promise.all(
-      H.tex.map(async ([o, l]) => {
-        const t = new THREE.CanvasTexture(
-          await createImageBitmap(new Blob([new Uint8Array(buf, at + o, l)], { type: 'image/jpeg' })),
-        );
-        t.colorSpace = THREE.SRGBColorSpace;
-        t.flipY = false;
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.anisotropy = 8;
-        return t;
-      }),
-    );
-    const out = { body: {}, wing: {}, wheelfr: {}, wheelrr: {} };
-    for (const q of H.parts) {
-      const P = new Uint16Array(buf, at + q.P, q.v * 3),
-        N = new Int8Array(buf, at + q.N, q.v * 3),
-        U = new Uint16Array(buf, at + q.U, q.v * 2),
-        p = new Float32Array(q.v * 3),
-        u = new Float32Array(q.v * 2),
-        nr = new Float32Array(q.v * 3);
-      for (let i = 0; i < q.v * 3; i++) {
-        p[i] = q.mn[i % 3] + (P[i] / 65535) * q.sz[i % 3];
-        nr[i] = N[i] / 127;
-      }
-      for (let i = 0; i < q.v * 2; i++) u[i] = q.uv[i % 2] + (U[i] / 65535) * q.uv[2 + (i % 2)];
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(nr, 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
-      g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, at + q.I, q.i), 1));
-      out[q.g][q.n] = { g, map: q.t < 0 ? null : tex[q.t] };
+// Each body is read the first time a car that wears it is built: inline bytes in the single-file build, a file beside
+// the page in the web build. A body that cannot be read leaves its car out of the game.
+const PENDING = {};
+export const scanReady = (id) => !!SCAN[id];
+export function needScans(ids, step) {
+  const want = [...new Set(ids)].filter((id) => FILES[id] && !SCAN[id]);
+  let n = 0;
+  return Promise.allSettled(want.map((id) => (PENDING[id] ??= load(id)).then(() => step?.(++n, want.length)))).then((r) =>
+    want.filter((id, i) => r[i].status === 'rejected' && (delete PENDING[id], true)),
+  );
+}
+async function load(id) {
+  const src = FILES[id],
+    gz =
+      typeof src === 'string'
+        ? await fetch(src).then((r) => {
+            if (!r.ok) throw Error(src);
+            return r.arrayBuffer();
+          })
+        : src;
+  const buf = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
+    n = new Uint32Array(buf, 0, 1)[0],
+    H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))),
+    at = 4 + n + ((4 - (n % 4)) % 4);
+  const tex = await Promise.all(
+    H.tex.map(async ([o, l]) => {
+      const t = new THREE.CanvasTexture(
+        await createImageBitmap(new Blob([new Uint8Array(buf, at + o, l)], { type: 'image/jpeg' })),
+      );
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.flipY = false;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 8;
+      return t;
+    }),
+  );
+  const out = { ver: H.ver || 1, body: {}, wing: {}, roof: {}, wheelfr: {}, wheelrr: {}, wf: {}, wr: {} };
+  for (const q of H.parts) {
+    const P = new Uint16Array(buf, at + q.P, q.v * 3),
+      N = new Int8Array(buf, at + q.N, q.v * 3),
+      U = q.uv && new Uint16Array(buf, at + q.U, q.v * 2),
+      p = new Float32Array(q.v * 3),
+      u = new Float32Array(q.v * 2),
+      nr = new Float32Array(q.v * 3);
+    for (let i = 0; i < q.v * 3; i++) {
+      p[i] = q.mn[i % 3] + (P[i] / 65535) * q.sz[i % 3];
+      nr[i] = N[i] / 127;
     }
-    SCAN[id] = out;
+    if (U) for (let i = 0; i < q.v * 2; i++) u[i] = q.uv[i % 2] + (U[i] / 65535) * q.uv[2 + (i % 2)];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nr, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
+    if (q.C != null) {
+      // swatch colours are stored as painted; lighting needs them linear
+      const C = new Uint8Array(buf, at + q.C, q.v * 3),
+        l = new Float32Array(q.v * 3);
+      for (let i = 0; i < l.length; i++) l[i] = (C[i] / 255) ** 2.2;
+      g.setAttribute('color', new THREE.BufferAttribute(l, 3));
+    }
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, at + q.I, q.i), 1));
+    out[q.g][q.n] = { g, map: q.t < 0 ? null : tex[q.t] };
   }
+  SCAN[id] = out;
 }
 const S = (o) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o }),
   P = (o) => new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, ...o });
@@ -87,9 +149,95 @@ function paintMap(m, map) {
   };
   m.customProgramCacheKey = () => 'scanpaint';
 }
-export function scanBody(c, { paint, pane, M, g, tail, lite }) {
-  const s = SCAN[c.scan],
-    B = s.body,
+// half width of the stored skin at a station (z) and height, so the cabin can be fitted inside it
+const SIDE = {};
+export function scanSide(id) {
+  if (SIDE[id]) return SIDE[id];
+  const C = 0.04,
+    NZ = 150,
+    NY = 48,
+    g = new Float32Array(NZ * NY),
+    set = SCAN[id]?.body || {};
+  for (const k of ['paint', 'solid', 'carbon', 'outer', 'glass', 'under']) {
+    const q = set[k]?.g;
+    if (!q) continue;
+    const P = q.attributes.position.array,
+      I = q.index.array;
+    for (let i = 0; i < I.length; i += 3) {
+      const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3],
+        z0 = Math.min(P[a + 2], P[b + 2], P[c + 2]),
+        z1 = Math.max(P[a + 2], P[b + 2], P[c + 2]),
+        y0 = Math.min(P[a + 1], P[b + 1], P[c + 1]),
+        y1 = Math.max(P[a + 1], P[b + 1], P[c + 1]),
+        D = (P[b + 2] - P[a + 2]) * (P[c + 1] - P[a + 1]) - (P[c + 2] - P[a + 2]) * (P[b + 1] - P[a + 1]);
+      if (Math.abs(D) < 1e-9 || P[a] < 0) continue;
+      for (let m = Math.ceil(z0 / C); m <= z1 / C; m++)
+        for (let n = Math.ceil(y0 / C); n <= y1 / C; n++) {
+          const z = m * C - P[a + 2],
+            y = n * C - P[a + 1],
+            u = (z * (P[c + 1] - P[a + 1]) - (P[c + 2] - P[a + 2]) * y) / D,
+            v = ((P[b + 2] - P[a + 2]) * y - z * (P[b + 1] - P[a + 1])) / D;
+          if (u < 0 || v < 0 || u + v > 1 || n < 0 || n >= NY) continue;
+          const e = (m + NZ / 2) * NY + n;
+          g[e] = Math.max(g[e], P[a] + u * (P[b] - P[a]) + v * (P[c] - P[a]));
+        }
+    }
+  }
+  return (SIDE[id] = (z, y) => g[(Math.round(z / C) + NZ / 2) * NY + Math.round(y / C)] || 9);
+}
+const LINING = new THREE.MeshStandardMaterial({ color: 0x121314, roughness: 0.95, side: THREE.BackSide });
+// newer files name each part after the material it wants, so they all share one recipe
+function plainBody(c, s, { paint, pane, M, g, tail, lite }) {
+  const outer = [],
+    lamp = s.body.head?.map,
+    mats = {
+      paint,
+      solid: P({ vertexColors: true, roughness: 0.46, metalness: 0.1, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
+      // window surrounds that would block the driver's view: only there from outside
+      outer: P({ vertexColors: true, roughness: 0.4, side: THREE.DoubleSide }),
+      carbon: P({ map: M.carbon.map, roughness: 0.45, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 }),
+      chrome: S({ color: 0xc9ccd0, roughness: 0.16, metalness: 1 }),
+      gold: S({ color: 0xa08a52, roughness: 0.3, metalness: 1 }),
+      glass: pane,
+      wind: lite ? M.glass : M.wind,
+      lens: M.clear,
+      amber: P({ color: 0xc25a08, roughness: 0.1, transparent: true, opacity: 0.7, depthWrite: false }),
+      red: s.body.tail ? P({ color: 0x8a0408, roughness: 0.08, transparent: true, opacity: 0.55, depthWrite: false }) : tail,
+      led: S({ color: 0xffffff, emissive: c.ledColor || 0xeaf1ff, emissiveIntensity: 2.2 }),
+      head: S({ map: lamp, emissive: 0xf4f7ff, emissiveMap: lamp, emissiveIntensity: c.headGlow || 0.9, roughness: 0.25 }),
+      tail,
+    },
+    wing = new THREE.Group(),
+    // a lift-off roof stored as its own part
+    roof = Object.keys(s.roof || {}).length ? new THREE.Group() : null;
+  tail.side = THREE.DoubleSide;
+  if (s.body.tail) {
+    tail.map = tail.emissiveMap = s.body.tail.map;
+    tail.color.set(0xffffff);
+  }
+  for (const [to, set] of [
+    [g, s.body],
+    [wing, s.wing],
+    [roof, roof && s.roof],
+  ])
+    for (const k in set || {}) {
+      const m = mats[k] || S({ map: set[k].map, color: 0xa0a4a8, roughness: 0.6 }),
+        o = new THREE.Mesh(set[k].g, m);
+      o.receiveShadow = !m.transparent;
+      to.add(o);
+      if (k === 'outer' || k === 'wind') outer.push(o);
+      // seen from the driver's seat the panels are plain dark lining
+      if (!lite && (k === 'paint' || k === 'solid' || k === 'carbon')) g.add(new THREE.Mesh(set[k].g, LINING));
+    }
+  g.add(wing);
+  if (roof) g.add(roof);
+  return { wing, head: mats.head, outer, roof };
+}
+export function scanBody(c, ctx) {
+  const { paint, pane, M, g, tail, lite } = ctx,
+    s = SCAN[c.scan];
+  if (s.ver > 1) return plainBody(c, s, ctx);
+  const B = s.body,
     put = (to, q, m) => {
       const o = new THREE.Mesh(q.g, m);
       o.receiveShadow = !m.transparent;
@@ -130,10 +278,20 @@ export function scanBody(c, { paint, pane, M, g, tail, lite }) {
 }
 // same shape as buildWheel(): a spinning part and a fixed caliper, facing +x
 export function scanWheel(c, front, color, cal) {
-  const s = SCAN[c.scan][front ? 'wheelfr' : 'wheelrr'],
+  const all = SCAN[c.scan],
+    s = all.ver > 1 ? all[front ? 'wf' : 'wr'] : all[front ? 'wheelfr' : 'wheelrr'],
     spin = new THREE.Group(),
     caliper = new THREE.Group(),
     add = (to, k, m) => to.add(new THREE.Mesh(s[k].g, m));
+  if (all.ver > 1) {
+    // a part the source file did not have (a disc moulded into the caliper, say) is simply left out
+    if (s.tire) add(spin, 'tire', S({ vertexColors: true, roughness: 0.92 }));
+    if (s.rim) add(spin, 'rim', S({ color, roughness: 0.34, metalness: 0.75 }));
+    if (s.disc) add(spin, 'disc', S({ color: 0x7d8085, roughness: 0.38, metalness: 0.8 }));
+    if (s.trim) add(spin, 'trim', S({ vertexColors: true, roughness: 0.4, metalness: 0.3 }));
+    if (s.caliper) add(caliper, 'caliper', S({ color: cal, roughness: 0.4 }));
+    return { spin, caliper };
+  }
   add(spin, 'tire', S({ map: s.tire.map, color: 0xb8babd, roughness: 0.9 }));
   add(spin, 'rim', S({ color, roughness: 0.34, metalness: 0.75 }));
   add(spin, 'disc', S({ map: s.disc.map, roughness: 0.4, metalness: 0.6 }));

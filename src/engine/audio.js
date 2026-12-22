@@ -159,7 +159,7 @@ export class Sound {
     this.set(this.turbo.frequency, 3200 + o.boost * 6400);
     this.set(this.tg.gain, k * o.boost * o.load * 0.012);
     const w = clamp(o.v / 85);
-    this.set(this.wind.g.gain, k * w * w * 0.22 * (o.inside ? 0.5 : 1));
+    this.set(this.wind.g.gain, k * w * w * 0.22 * (o.inside ? 0.5 : 1) * (1 - 0.6 * (o.tow || 0)));
     this.set(this.wind.b.frequency, 350 + w * 900);
     this.set(this.road.g.gain, k * w * 0.3);
     this.set(this.skid.g.gain, k * o.skid * 0.2);

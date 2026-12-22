@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { lerp, canvas, rng } from '../engine/util.js';
 import { castY } from './shell.js';
+import { pilotDash, pilotConsole, pilotDoor, pilotWheel } from './pilot.js';
 const V3 = THREE.Vector3,
   S = (o) => new THREE.MeshStandardMaterial(o),
   P = (o) => new THREE.MeshPhysicalMaterial(o);
@@ -11,29 +12,37 @@ const TRIM = {
   sylph: { a: '#232528', b: '#3a3d42', s: '#c8692a', t: 'plastic', w: 0 },
   zephyr: { a: '#26231f', b: '#6b4226', s: '#b98a5c', t: 'metal', w: 0 },
   tengu: { a: '#212327', b: '#25282e', s: '#2c62c4', t: 'carbon', w: '#1d4fb8' },
-  akuma: { a: '#242528', b: '#8c1a16', s: '#b3231d', t: 'carbon', w: '#9c1a16', l: '#ff5038' },
+  akuma: { a: '#211f1e', b: '#2b2826', s: '#e0913f', t: 'carbon', w: '#d9822b', l: '#ffa24a', d: '#8a4a1e' },
   vortex: { a: '#202124', b: '#26282b', s: '#d0701c', t: 'carbon', w: '#c8641a', l: '#ff9a48' },
-  falke: { a: '#25272a', b: '#8f959c', s: '#5d6268', t: 'carbon', w: '#b0171d', l: '#6aa8ff' },
+  basalt: { a: '#202225', b: '#5f3f2a', s: '#c09a6c', t: 'metal', w: 0, l: '#ffb070' },
+  sidewinder: { a: '#1d1f22', b: '#2b2d31', s: '#c8202a', t: 'carbon', w: 0, l: '#ff4a3c' },
+  soprano: { a: '#1e2023', b: '#2c2f34', s: '#e2701a', t: 'carbon', w: '#d8651a', l: '#6ccfff' },
+  ostro: { a: '#18191c', b: '#2a2c30', s: '#e07a2a', t: 'carbon', w: '#d8571c', l: '#ff8a3c' },
+  corsaro: { a: '#1c1d20', b: '#8e1418', s: '#d8b0a8', t: 'carbon', w: '#8e1418', l: '#ff7a3c' },
+  falke: { a: '#1f2124', b: '#26282c', s: '#c8202a', t: 'carbon', w: '#c4161e', l: '#ff4438', d: '#a3121a' },
   norra: { a: '#33373b', b: '#b4b0a8', s: '#85817a', t: 'metal', w: 0, l: '#d9e6ff' },
   fulmine: { a: '#1e2024', b: '#25272b', s: '#e04e10', t: 'carbon', w: '#e04e10', l: '#ff6a28' },
   zefiro: { a: '#1e2024', b: '#a3181d', s: '#d8b0a8', t: 'metal', w: '#15181a' },
   kagero: { a: '#1f2124', b: '#2b2e34', s: '#e8541a', t: 'carbon', w: '#e8541a', l: '#ff7a3c' },
   varg: { a: '#232427', b: '#2c2e32', s: '#d2b44a', t: 'metal', w: 0 },
   solene: { a: '#2a2523', b: '#a5713f', s: '#e0c49a', t: 'metal', w: 0, l: '#ffd9a0' },
-  kestrel: { a: '#1e2024', b: '#25272b', s: '#e0a500', t: 'carbon', w: '#e0a500', l: '#ffd24d' },
-  bison: { a: '#1f2125', b: '#2b2e33', s: '#c8141a', t: 'carbon', w: '#c8141a', l: '#4a8cff' },
+  kestrel: { a: '#1c1e21', b: '#232529', s: '#e8b400', t: 'carbon', w: '#e8b400', l: '#ffd24d', d: '#3a3d42' },
+  bison: { a: '#1d2025', b: '#24282f', s: '#6f9be0', t: 'carbon', w: '#2f62c8', l: '#4a8cff', d: '#1c3d7c' },
   shiro: { a: '#1c1d20', b: '#9e141a', s: '#c81c22', t: 'plastic', w: '#c81c22' },
   homura: { a: '#232427', b: '#2b2d31', s: '#8e939a', t: 'plastic', w: 0 },
   skoll: { a: '#1d1f22', b: '#b8480f', s: '#d9dcdf', t: 'carbon', w: '#e8590f', l: '#ff8a3c' },
   hibana: { a: '#1e2125', b: '#c6c9ca', s: '#17aebf', t: 'metal', w: '#17aebf', l: '#4fe4f5' },
   hayate: { a: '#222428', b: '#2a2d33', s: '#b8202a', t: 'carbon', w: '#a3151b' },
   tsurugi: { a: '#1d1f22', b: '#761216', s: '#d22a2e', t: 'carbon', w: '#a3151b', l: '#ff4a3c' },
+  masu: { a: '#1d2023', b: '#3a4046', s: '#c5dc2a', t: 'carbon', w: '#c5dc2a', l: '#d8f04a' },
   suiren: { a: '#1e2022', b: '#a8161c', s: '#c81c22', t: 'plastic', w: '#a8161c' },
 };
 // each category gets its own cabin: display style, wheel, console, vents, ambient light, cupholders
 const CAT_CFG = {
   legend: { st: 'classic', wheel: 'round', console: 'jdm', vents: 'rect', led: false, cupholders: true },
   coupe: { st: 'modern', wheel: 'flat', console: 'sport', vents: 'rect', led: true, cupholders: true },
+  // curved glass turned to the driver, see pilot.js
+  pilot: { st: 'pilot', wheel: 'flat', console: 'pilot', vents: 'pilot', led: true, cupholders: false },
   super: { st: 'future', wheel: 'hex', console: 'bridge', vents: 'rect', led: true, cupholders: false },
   hyper: { st: 'future', wheel: 'gt', console: 'spine', vents: 'slot', led: true, cupholders: false },
   // stripped-back hypercar: hooded cluster, freestanding tablet, floating carbon rail
@@ -114,7 +123,28 @@ function grain(k) {
 }
 // soft skylight bouncing around inside the cabin; set per track
 export const FILL = { value: 0.5 };
-function fab(color, k, { r = 0.7, sp = 0.35, env = 0.4, side = 0, bump = 1, y = -9, metal = 0 } = {}) {
+/* Ambient light. Every light line is a real linear source: its bounce on the surfaces around it is integrated in closed
+   form per pixel (plus a soft sheen), so it is even, coloured and free of noise. `amb` belongs to one cabin. */
+export const AMB = { value: 1 };
+const NA = 10,
+  AMB_GLSL = `uniform vec3 aC;uniform vec4 aA[${NA}],aB[${NA}];uniform float aG,aS;varying vec3 vC,vE;
+      void cabinGlow(vec3 n,vec3 base,inout vec3 o){
+        vec3 v=normalize(vE),r=reflect(v,n);float E=0.,H=0.;
+        for(int i=0;i<${NA};i++){
+          if(aA[i].w<=0.)continue;
+          vec3 a=aA[i].xyz-vC,ab=aB[i].xyz-aA[i].xyz;float L=length(ab);vec3 u=ab/L;
+          float s0=dot(a,u);vec3 p=a-u*s0;float h2=dot(p,p),h=sqrt(h2+aB[i].w*aB[i].w);
+          float ln=(atan((s0+L)/h)-atan(s0/h))/h;
+          vec3 q=a+u*clamp(-s0,0.,L);float dq=length(q)+1e-4;
+          E+=aA[i].w*ln*clamp((dot(n,q)/dq+.35)/1.35,0.,1.)*exp(-dq*.8);
+          float ru=dot(r,u),t=clamp((dot(r,a)*ru-s0)/max(1.-ru*ru,.04),0.,L);
+          vec3 k=a+u*t;float dk=length(k)+1e-4;
+          H+=aA[i].w*pow(max(dot(r,k)/dk,0.),26.)/(dk+.06)*exp(-dk*1.4);
+        }
+        float fr=.35+.65*pow(1.-abs(dot(v,n)),3.);
+        o+=aC*aG*(E*.034*mix(min(base,vec3(.22)),vec3(.15),.5)+H*aS*fr*.02);
+      }`;
+function fab(amb, color, k, { r = 0.7, sp = 0.35, env = 0.4, side = 0, bump = 1, y = -9, metal = 0 } = {}) {
   const [sc, bp, al] = {
       leather: [17, 0.0005, 0.16],
       suede: [13, 0.0004, 0.3],
@@ -122,15 +152,31 @@ function fab(color, k, { r = 0.7, sp = 0.35, env = 0.4, side = 0, bump = 1, y = 
       perf: [16, 0.0009, 0.45],
       plastic: [16, 0.0003, 0.12],
     }[k],
-    u = { gT: { value: grain(k) }, gS: { value: sc }, gB: { value: bp * bump }, gY: { value: y }, gA: { value: al }, gF: FILL };
+    u = {
+      gT: { value: grain(k) },
+      gS: { value: sc },
+      gB: { value: bp * bump },
+      gY: { value: y },
+      gA: { value: al },
+      gF: FILL,
+      aS: { value: 1.25 - r },
+      aG: AMB,
+      ...amb.u,
+    };
   const m = P({ color, roughness: r, metalness: metal, specularIntensity: sp, envMapIntensity: env, side });
+  // the light lines live in the cabin's own space; the wheel and the hands move around in it
+  m.onBeforeRender = () => amb.root && amb.u.aM.value.copy(amb.root.matrixWorld).invert();
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader =
-      'varying vec3 vO;varying vec3 vON;\n' +
-      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=position;vON=normal;');
+      'varying vec3 vO;varying vec3 vON;varying vec3 vC,vE;uniform mat4 aM;\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvO=position;vON=normal;vC=(aM*(modelMatrix*vec4(position,1.))).xyz;vE=vC-(aM*vec4(cameraPosition,1.)).xyz;',
+      );
     s.fragmentShader =
-      `varying vec3 vO;varying vec3 vON;uniform sampler2D gT;uniform float gS,gB,gY,gA,gF;
+      `varying vec3 vO;varying vec3 vON;uniform sampler2D gT;uniform float gS,gB,gY,gA,gF;uniform mat4 aM;
+      ${AMB_GLSL}
       float gtri(vec3 p,vec3 n){vec3 w=pow(abs(n),vec3(6.));w/=dot(w,vec3(1.));return texture2D(gT,p.zy).r*w.x+texture2D(gT,p.xz).r*w.y+texture2D(gT,p.xy).r*w.z;}\n` +
       s.fragmentShader
         .replace(
@@ -139,7 +185,7 @@ function fab(color, k, { r = 0.7, sp = 0.35, env = 0.4, side = 0, bump = 1, y = 
         )
         .replace(
           '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*gF*(.55+.45*normalize(vON).y);',
+          '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*gF*(.55+.45*normalize(vON).y);\ncabinGlow(normalize(mat3(aM)*inverseTransformDirection(normal,viewMatrix)),diffuseColor.rgb,totalEmissiveRadiance);',
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -147,6 +193,27 @@ function fab(color, k, { r = 0.7, sp = 0.35, env = 0.4, side = 0, bump = 1, y = 
         );
   };
   m.customProgramCacheKey = () => 'fab';
+  return m;
+}
+// frosted light pipe: brightest where you look straight into it, saturated toward its edges
+function pipe(color) {
+  const m = new THREE.MeshBasicMaterial({ color });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.aG = AMB;
+    s.vertexShader =
+      'varying float vF;\n' +
+      s.vertexShader.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvF=abs(dot(normalize(normalMatrix*normal),normalize(-mvPosition.xyz)));',
+      );
+    s.fragmentShader =
+      'varying float vF;uniform float aG;\n' +
+      s.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        'outgoingLight=(outgoingLight*mix(.75,2.3,vF*vF)+vec3(.12)*vF*vF*vF)*(.35+.65*aG);\n#include <opaque_fragment>',
+      );
+  };
+  m.customProgramCacheKey = () => 'pipe';
   return m;
 }
 function thread(color) {
@@ -161,36 +228,54 @@ function thread(color) {
 }
 export function cabinMats(c, y) {
   const t = TRIM[c.id] || TRIM.falke,
-    lum = new THREE.Color(t.l || '#000');
+    lum = pipe(new THREE.Color(t.l || '#ffdcb8').multiplyScalar(0.85)),
+    amb = {
+      u: {
+        aM: { value: new THREE.Matrix4() },
+        aC: { value: lum.color },
+        aA: { value: Array.from({ length: NA }, () => new THREE.Vector4()) },
+        aB: { value: Array.from({ length: NA }, () => new THREE.Vector4(1, 0, 0, 0.02)) },
+      },
+      n: 0,
+      // a light line from a to b: strength, and how soft it is up close
+      add(a, b, k = 1, r = 0.02) {
+        if (this.n >= NA) return;
+        this.u.aA.value[this.n].set(...a, k);
+        this.u.aB.value[this.n++].set(...b, r);
+      },
+    },
+    F = (...a) => fab(amb, ...a);
   return {
     t,
-    top: fab(t.a, 'suede', { r: 0.97, sp: 0.12, env: 0.75, side: 2, y }),
-    lea: fab(t.a, 'leather', { r: 0.6, env: 0.8, side: 2, y }),
-    low: fab(t.b, 'leather', { r: 0.62, env: 0.6, side: 2, y }),
-    perf: fab(t.b, 'perf', { r: 0.7, y }),
-    seat: fab(t.a, 'leather', { r: 0.66 }),
-    carbon: fab('#33363a', 'carbon', { r: 0.42, sp: 0.5, env: 0.55, side: 2 }),
+    amb,
+    top: F(t.a, 'suede', { r: 0.97, sp: 0.12, env: 0.75, side: 2, y }),
+    lea: F(t.a, 'leather', { r: 0.6, env: 0.8, side: 2, y }),
+    low: F(t.b, 'leather', { r: 0.62, env: 0.6, side: 2, y }),
+    perf: F(t.b, 'perf', { r: 0.7, y }),
+    seat: F(t.a, 'leather', { r: 0.66 }),
+    door: F(t.d || t.b, 'leather', { r: 0.56, sp: 0.4, side: 2, y }),
+    carbon: F('#33363a', 'carbon', { r: 0.42, sp: 0.5, env: 0.55, side: 2 }),
     metal: S({ color: 0xa9adb1, roughness: 0.42, metalness: 1, envMapIntensity: 0.75, side: 2 }),
-    plastic: fab('#191a1c', 'plastic', { r: 0.72, sp: 0.25, env: 0.35 }),
-    dark: fab('#0c0d0e', 'plastic', { r: 0.8, sp: 0.2, env: 0.25, side: 2 }),
-    liner: fab(c.id === 'fulmine' || c.id === 'raijin' || c.id === 'zefiro' || c.hyper ? '#34363a' : '#55575b', 'suede', {
+    plastic: F('#191a1c', 'plastic', { r: 0.72, sp: 0.25, env: 0.35 }),
+    dark: F('#0c0d0e', 'plastic', { r: 0.8, sp: 0.2, env: 0.25, side: 2 }),
+    liner: F(c.id === 'fulmine' || c.id === 'raijin' || c.id === 'zefiro' || c.hyper ? '#34363a' : '#55575b', 'suede', {
       r: 1,
       sp: 0.1,
       env: 1.3,
       side: THREE.BackSide,
     }),
-    rim: fab('#1b1c1e', 'leather', { r: 0.62 }),
-    rimS: fab('#232427', 'suede', { r: 0.98, sp: 0.1, env: 0.3 }),
-    stripe: fab(t.w || '#222', 'leather', { r: 0.65 }),
-    glove: fab('#1d1f23', 'suede', { r: 0.95, sp: 0.15, env: 0.35 }),
-    sleeve: fab(t.w || t.s, 'suede', { r: 0.97, sp: 0.1, env: 0.35 }),
-    suit: fab('#26282c', 'suede', { r: 0.97, sp: 0.1, env: 0.35 }),
+    rim: F('#1b1c1e', 'leather', { r: 0.62 }),
+    rimS: F('#232427', 'suede', { r: 0.98, sp: 0.1, env: 0.3 }),
+    stripe: F(t.w || '#222', 'leather', { r: 0.65 }),
+    glove: F('#1d1f23', 'suede', { r: 0.95, sp: 0.15, env: 0.35 }),
+    sleeve: F(t.w || t.s, 'suede', { r: 0.97, sp: 0.1, env: 0.35 }),
+    suit: F('#26282c', 'suede', { r: 0.97, sp: 0.1, env: 0.35 }),
     st: thread(t.s),
-    lum: t.l ? new THREE.MeshBasicMaterial({ color: lum.multiplyScalar(0.85) }) : null,
+    lum,
     btn: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.52, 0.55) }),
-    red: fab('#a3161a', 'plastic', { r: 0.5, sp: 0.4 }),
+    red: F('#a3161a', 'plastic', { r: 0.5, sp: 0.4 }),
     screen: P({ color: 0x030405, roughness: 0.28, envMapIntensity: 0.35 }),
-    wood: fab('#4b2a17', 'plastic', { r: 0.5, sp: 0.4, side: 2 }),
+    wood: F('#4b2a17', 'plastic', { r: 0.5, sp: 0.4, side: 2 }),
   };
 }
 const at = (g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) =>
@@ -302,17 +387,19 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     fut = st === 'future',
     cla = st === 'classic',
     lux = st === 'luxe',
+    pil = st === 'pilot',
     isHyper = c.cat === 'hyper',
     isSuper = c.cat === 'super',
     isCoupe = c.cat === 'coupe',
     isWagon = c.cat === 'wagon',
     g = new THREE.Group(),
     b = new Bag(),
+    // stored bodies carry their own measured skin, which can be scooped far deeper than the outline says
+    side = (z, y) => Math.min(sh.sideX(z, y), sh.skin ? Math.max(0.7, sh.skin(z, y)) : 9),
     // the narrowest the bodywork gets between two stations and two heights
     inner = (z0, z1, y0, y1) => {
       let m = 9;
-      for (let i = 0; i <= 8; i++)
-        for (let j = 0; j <= 6; j++) m = Math.min(m, sh.sideX(lerp(z0, z1, i / 8), lerp(y0, y1, j / 6)));
+      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 6; j++) m = Math.min(m, side(lerp(z0, z1, i / 8), lerp(y0, y1, j / 6)));
       return m;
     },
     dx = 0.36;
@@ -420,7 +507,18 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       flat,
     ),
   );
-  if (K.lum && cfg.led) b.add(K.lum, tube(line(dt - 0.1755, db - 0.012), 0.0011, 60, 5));
+  // light pipe recessed in the seam under the trim band
+  if (cfg.led) b.add(K.lum, tube(line(dt - 0.1765, db - 0.0105), 0.0022, 60, 8));
+  {
+    // what it throws back into the cabin: along the dash, then down into both footwells. Older cars have no pipes,
+    // only a faint courtesy glow
+    const k = cfg.led ? 1 : 0.4,
+      X = [-1, -0.45, 0.2, 0.62, 1].map((t) => (t * w) / 2);
+    for (let i = 0; i < 4; i++)
+      K.amb.add([X[i], dt - 0.176, db + 0.016 + wrap(X[i])], [X[i + 1], dt - 0.176, db + 0.016 + wrap(X[i + 1])], k, 0.034);
+    for (const s of [-1, 1]) K.amb.add([s * 0.2, dt - 0.4, db - 0.02], [s * 0.52, dt - 0.4, db - 0.02], k * 0.75, 0.05);
+    K.amb.root = g;
+  }
   // defroster slot and passenger airbag seam on the top pad
   {
     const z = lerp(cz, db, 0.34);
@@ -487,7 +585,9 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     for (let i = -2; i < 3; i++) b.add(K.plastic, rbox(s * 2 - 0.016, 0.003, 0.02, 0.0012, x, y + i * 0.0108, z - 0.002, 0.3));
     b.add(bez, rbox(0.007, 0.014, 0.012, 0.002, x + 0.02, y, z + 0.01));
   };
-  if (cfg.vents === 'blade') {
+  if (pil) {
+    // built with the screens below
+  } else if (cfg.vents === 'blade') {
     b.add(
       K.dark,
       sweep(
@@ -553,7 +653,8 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     gy = dt - 0.04,
     // the hooded cluster sits forward of the dash, whose ends curve toward the driver
     gz = db + 0.035 + (bare ? 0.045 : 0);
-  if (fut && !bare) {
+  if (pil) pilotDash({ K, b, g, at, rbox, sweep, tube, line, plane, w, dt, db, dx, wrap, screens, seam, eye });
+  else if (fut && !bare) {
     b.add(
       K.screen,
       sweep(
@@ -619,7 +720,9 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       for (const s of [-1, 1])
         b.add(K.metal, at(new THREE.TorusGeometry(0.071, 0.004, 10, 48), dx + s * 0.0945, gy, gz - 0.002, -0.16));
   }
-  if (bare) {
+  if (pil) {
+    // every screen is already in place
+  } else if (bare) {
     // freestanding tablet on a machined stalk, race read-out set into the dash below it
     plane('nav', 0.28, 0.1575, -0.045, dt + 0.012, db + 0.05, -0.14, 0.16, K.metal, 0.005);
     b.add(K.metal, rbox(0.05, 0.1, 0.018, 0.006, -0.045, dt - 0.09, db + 0.026, -0.1, 0.16));
@@ -746,7 +849,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
           70,
         ),
       );
-      if (K.lum && cfg.led)
+      if (cfg.led)
         b.add(
           K.lum,
           tube(
@@ -754,12 +857,13 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
               [s * 0.1095, eye.y - 0.599, eye.z - 0.55],
               [s * 0.1095, eye.y - 0.653, eye.z + 0.35],
             ],
-            0.001,
+            0.0017,
             20,
-            5,
+            7,
           ),
         );
     }
+    if (pil) pilotConsole({ K, b, at, rbox, eye, tube });
     // the open cars' metal shift gate stands out against leather
     b.add(cfg.console === 'gated' ? K.lea : band, rbox(0.23, 0.1, 0.55, 0.014, 0, eye.y - 0.67, eye.z - 0.32, 0.06));
     b.add(K.low, rbox(isWagon ? 0.25 : 0.22, 0.13, 0.46, 0.038, 0, eye.y - 0.625, eye.z + 0.2, 0.04));
@@ -776,17 +880,19 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       b.add(m, at(new THREE.CylinderGeometry(r * 0.92, r, 0.022, 36), x, y, z, Math.PI / 2 - 0.24));
       b.add(K.dark, at(new THREE.CylinderGeometry(r * 0.7, r * 0.7, 0.002, 30), x, y + 0.003, z + 0.0112, Math.PI / 2 - 0.24));
     };
-    for (const s of [-1, 0, 1]) knob(s * 0.066, ky - (cla || lux ? 0 : 0.005), kz, lux ? 0.022 : 0.019);
-    for (let i = 0; i < 6; i++) {
+    for (const s of pil ? [] : [-1, 0, 1]) knob(s * 0.066, ky - (cla || lux ? 0 : 0.005), kz, lux ? 0.022 : 0.019);
+    for (let i = 0; i < (pil ? 0 : 6); i++) {
       b.add(K.plastic, rbox(0.026, 0.015, 0.012, 0.0045, -0.08 + i * 0.032, ky - 0.047, kz + 0.013, -0.24));
       b.add(K.btn, at(new THREE.BoxGeometry(0.008, 0.0012, 0.0006), -0.08 + i * 0.032, ky - 0.047, kz + 0.0192, -0.24));
     }
-    if (!cla)
+    if (!cla && !pil)
       for (let i = 0; i < 5; i++) {
         b.add(lux ? K.metal : K.plastic, rbox(0.03, 0.016, 0.012, 0.005, -0.076 + i * 0.038, ky + 0.062, kz - 0.013, -0.24));
         b.add(K.btn, at(new THREE.BoxGeometry(0.01, 0.0012, 0.0006), -0.076 + i * 0.038, ky + 0.062, kz - 0.0068, -0.24));
       }
-    if (cfg.console === 'gated') {
+    if (pil) {
+      // selector and controller are part of the carbon deck
+    } else if (cfg.console === 'gated') {
       // Open-top GT: machined metal gated H-pattern plate + polished sphere knob
       b.add(K.metal, rbox(0.095, 0.01, 0.11, 0.004, gx, gyy - 0.004, gzz, 0.06));
       for (const sx of [-0.024, 0, 0.024])
@@ -826,10 +932,19 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       ),
     );
     b.add(K.lea, rbox(0.04, 0.5, 1.5, 0.015, X(0.028), hy - 0.3, eye.z - 0.1));
-    b.add(K.perf, rbox(0.03, 0.13, 0.95, 0.014, X(0.004), hy - 0.19, eye.z - 0.02));
-    b.add(band, rbox(0.012, 0.022, 1.0, 0.005, X(-0.004), hy - 0.126, eye.z - 0.1));
-    b.add(K.low, sweepArm(X, s, hy, eye.z));
-    if (K.lum && cfg.led)
+    if (pil) pilotDoor({ K, b, at, rbox, tube, seam, X, s, hy, z: eye.z, eyeY: eye.y, zx, w, dt, db });
+    else {
+      b.add(K.perf, rbox(0.03, 0.13, 0.95, 0.014, X(0.004), hy - 0.19, eye.z - 0.02));
+      b.add(band, rbox(0.012, 0.022, 1.0, 0.005, X(-0.004), hy - 0.126, eye.z - 0.1));
+      b.add(K.low, sweepArm(X, s, hy, eye.z));
+    }
+    K.amb.add(
+      [X(-0.034), hy - (pil ? 0.139 : 0.141), eye.z - 0.62],
+      [X(-0.034), hy - (pil ? 0.139 : 0.141), eye.z + 0.4],
+      cfg.led ? 0.85 : 0.35,
+      0.03,
+    );
+    if (cfg.led && !pil)
       b.add(
         K.lum,
         tube(
@@ -837,9 +952,9 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
             [X(-0.011), hy - 0.1405, eye.z - 0.6],
             [X(-0.011), hy - 0.1405, eye.z + 0.4],
           ],
-          0.001,
+          0.002,
           12,
-          5,
+          8,
         ),
       );
     if (bare) {
@@ -859,10 +974,12 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
         ),
       );
       b.add(K.carbon, rbox(0.02, 0.2, 1.46, 0.008, X(0.003), hy - 0.43, eye.z - 0.1));
-    } else b.add(K.metal, rbox(0.014, 0.018, 0.11, 0.006, X(-0.016), hy - 0.16, eye.z - 0.3));
-    b.add(K.metal, at(new THREE.TorusGeometry(0.07, 0.003, 8, 40), X(0.006), hy - 0.41, eye.z - 0.42, 0, Math.PI / 2));
-    b.add(K.dark, at(new THREE.CylinderGeometry(0.069, 0.069, 0.006, 36), X(0.008), hy - 0.41, eye.z - 0.42, 0, 0, Math.PI / 2));
-    for (let i = 0; i < 3; i++)
+    } else if (!pil) b.add(K.metal, rbox(0.014, 0.018, 0.11, 0.006, X(-0.016), hy - 0.16, eye.z - 0.3));
+    const sy = hy - (pil ? 0.43 : 0.41),
+      sz = eye.z - (pil ? 0.46 : 0.42);
+    b.add(K.metal, at(new THREE.TorusGeometry(0.07, 0.003, 8, 40), X(pil ? -0.014 : 0.006), sy, sz, 0, Math.PI / 2));
+    b.add(K.dark, at(new THREE.CylinderGeometry(0.069, 0.069, 0.006, 36), X(pil ? -0.011 : 0.008), sy, sz, 0, 0, Math.PI / 2));
+    for (let i = 0; i < (pil ? 0 : 3); i++)
       b.add(K.plastic, rbox(0.022, 0.008, 0.026, 0.003, X(-0.05), hy - 0.268, eye.z - 0.25 + i * 0.036));
   }
   // door tops: close the space between the flat panel and the window line, whatever shape that line has
@@ -876,7 +993,8 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       hem = [];
     for (let i = 0; i <= n; i++) {
       const d = lerp(d0, d1, i / n),
-        [gx, gy, z] = sh.point(d, 5.62, 1),
+        [px, gy, z] = sh.point(d, 5.62, 1),
+        gx = sh.skin ? Math.min(px, Math.max(0.5, sh.skin(z, gy) - 0.03)) : px,
         xi = Math.min(zx - 0.017, gx - 0.03),
         top = Math.max(gy, hy - 0.01);
       for (const [x, y] of [
@@ -983,11 +1101,12 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       q.add(m, new THREE.TubeGeometry(curve(p), n, r, 14));
     };
   const grip = bare ? K.rimS : fut ? K.low : K.rim;
-  arc(-0.13, 0.13, 0.0165, K.rimS, 40);
-  arc(0.13, 0.37, 0.0178, grip, 40);
-  arc(0.37, 0.63, 0.0165, K.t.t === 'carbon' ? K.carbon : K.rimS, 40);
-  arc(0.63, 0.87, 0.0178, grip, 40);
-  if (K.t.w) arc(-0.011, 0.011, 0.0172, K.stripe, 6);
+  const th = pil ? 1.1 : 1; // a thicker rim
+  arc(-0.13, 0.13, 0.0165 * th, K.rimS, 40);
+  arc(0.13, 0.37, 0.0178 * th, grip, 40);
+  arc(0.37, 0.63, 0.0165 * th, K.t.t === 'carbon' ? K.carbon : K.rimS, 40);
+  arc(0.63, 0.87, 0.0178 * th, grip, 40);
+  if (K.t.w) arc(-0.011, 0.011, 0.0173 * th, K.stripe, 6);
   if (isSuper || isHyper) {
     const leds = [0x22ee44, 0xffcc00, 0xff2211].map((color) => new THREE.MeshBasicMaterial({ color }));
     for (let i = 0; i < 6; i++) {
@@ -998,7 +1117,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   for (const u of [0.13, 0.37, 0.63, 0.87]) {
     const p = rc.getPointAt(u),
       t = rc.getTangentAt(u),
-      r = new THREE.TorusGeometry(0.0176, 0.0011, 6, 28);
+      r = new THREE.TorusGeometry(0.0176 * th, 0.0011, 6, 28);
     r.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), t));
     q.add(K.dark, r.translate(p.x, p.y, 0));
   }
@@ -1036,7 +1155,8 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   );
   q.add(K.metal, at(new THREE.CylinderGeometry(0.0165, 0.0175, 0.004, 6), 0, 0.002, 0.027, Math.PI / 2));
   q.add(K.dark, at(new THREE.CylinderGeometry(0.013, 0.013, 0.002, 6), 0, 0.002, 0.0295, Math.PI / 2));
-  for (const s of [-1, 1]) {
+  if (pil) pilotWheel({ K, q, at, rbox, tube });
+  for (const s of pil ? [] : [-1, 1]) {
     q.add(
       K.t.t === 'carbon' ? K.carbon : K.plastic,
       rbox(0.1, 0.046, 0.016, 0.007, s * 0.108, 0.012, -0.006, 0, s * 0.18, s * 0.06),
@@ -1091,7 +1211,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     q.add(K.metal, rbox(0.03, 0.085, 0.004, 0.0018, s * 0.112, 0.045, -0.032, 0, 0, -s * 0.12));
     q.add(K.plastic, at(new THREE.CapsuleGeometry(0.0085, 0.09, 4, 12), s * 0.1, 0.005, -0.085, 0, 0, Math.PI / 2 + s * 0.12));
   }
-  if (!round) {
+  if (!round && !pil) {
     q.add(K.red, at(new THREE.CylinderGeometry(0.0105, 0.0115, 0.01, 26), 0.062, -0.037, 0.006, Math.PI / 2));
     if (isCoupe || isSuper || isHyper)
       q.add(K.red, at(new THREE.CylinderGeometry(0.0105, 0.0115, 0.01, 26), -0.062, -0.037, 0.006, Math.PI / 2));
@@ -1178,6 +1298,17 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     b.add(K.plastic, at(new THREE.CylinderGeometry(0.007, 0.01, h, 14), 0.02, my + 0.02 + h / 2, mz - 0.025, 0.12));
   }
   b.meshes(g, false);
+  // where a stored body closes in ahead of the doors, their panels end there instead of reaching through it
+  if (sh.skin) {
+    let zf = eye.z - 0.92;
+    while (zf < eye.z - 0.5 && !(sh.skin(zf, hy - 0.05) < 2 && sh.skin(zf, hy - 0.05) > zx + 0.05)) zf += 0.02;
+    for (const o of g.children) {
+      const p = o.geometry?.attributes.position;
+      if (!p) continue;
+      for (let i = 0; i < p.count; i++)
+        if (Math.abs(p.getX(i)) > Math.max(zx - 0.06, w / 2 + 0.003) && p.getZ(i) < zf && p.getY(i) > hy - 0.3) p.setZ(i, zf);
+    }
+  }
   if (c.lhd) {
     g.scale.x = -1;
     for (const k in screens) {

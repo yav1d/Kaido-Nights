@@ -35,6 +35,22 @@ export class Track {
         Z[i] = Z[i - 1] - Math.cos(m) * DS;
       }
     }
+    // how far each curve turns in total, in radians, known all the way through it
+    const A = (this.A = new Float32Array(N));
+    for (let i = 0; i < N;) {
+      if (Math.abs(K[i]) < 0.0012) {
+        i++;
+        continue;
+      }
+      let j = i,
+        sum = 0;
+      while (j < N && Math.abs(K[j]) >= 0.0012 && Math.sign(K[j]) === Math.sign(K[i])) sum += Math.abs(K[j++]) * DS;
+      A.fill(sum, i, j);
+      i = j;
+    }
+  }
+  turn(s) {
+    return this.A[Math.max(0, Math.min(this.N - 1, Math.round(s / DS)))];
   }
   at(s, o = {}) {
     const f = Math.max(0, Math.min(this.N - 2.001, s / DS)),

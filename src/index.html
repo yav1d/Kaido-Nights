@@ -128,10 +128,47 @@
       #stats span {
         color: #d9d2cc;
       }
-      #credit {
-        margin-top: 18px;
-        font-size: 16px;
-        color: #d9d2cc;
+      #credb {
+        height: 46px;
+        margin-top: 12px;
+        padding: 0 20px;
+        font-size: 18px;
+      }
+      #cred > div {
+        width: 980px;
+        background: #171213;
+        border-radius: 12px;
+        padding: 44px;
+      }
+      #cred h2 {
+        font-size: 56px;
+      }
+      #cred h3 {
+        margin: 22px 0 6px;
+        font:
+          600 26px 'Saira Condensed',
+          sans-serif;
+      }
+      #cred li {
+        display: grid;
+        grid-template-columns: 250px 1fr auto;
+        gap: 20px;
+        padding: 10px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        font-size: 19px;
+        color: #e4ded9;
+      }
+      #cred li i {
+        font-style: normal;
+      }
+      #cred p {
+        margin-top: 14px;
+        font-size: 18px;
+        color: #cfc7c1;
+      }
+      #cred a {
+        color: #fff;
+        text-decoration: underline;
       }
       #garb {
         display: grid;
@@ -734,22 +771,88 @@
           opacity: 0;
         }
       }
-      #corner {
+      /* slipstream charge, and nitrous earned from oncoming cars */
+      #slip {
         position: absolute;
-        left: 0;
-        right: 0;
-        top: 270px;
+        left: 50%;
+        bottom: 130px;
+        width: 480px;
+        margin-left: -240px;
         text-align: center;
         font:
-          600 32px 'Saira Condensed',
+          600 30px 'Saira Condensed',
           sans-serif;
-        color: #ffd23b;
         text-shadow: 0 1px 8px #000;
         opacity: 0;
-        transition: opacity 0.15s;
+        transition: opacity 0.2s;
       }
-      #corner.show {
+      #slip.show {
         opacity: 1;
+      }
+      #slipb {
+        display: block;
+        width: 480px;
+        height: 52px;
+        overflow: visible;
+        fill: #cfe9f7;
+        filter: drop-shadow(0 1px 5px rgba(0, 0, 0, 0.75));
+      }
+      #slipc {
+        fill: none;
+        stroke: rgba(207, 233, 247, 0.55);
+        stroke-width: 2.5;
+      }
+      #slip .go {
+        fill: none;
+        stroke: #ffd23b;
+        stroke-width: 4;
+        opacity: 0;
+        transition: opacity 0.12s;
+      }
+      #slip .go.on {
+        opacity: 1;
+      }
+      #slip.full {
+        color: #ffd23b;
+      }
+      #slip.full #slipb {
+        fill: #ffd23b;
+      }
+      #slip.full #slipc {
+        fill: #ffd23b;
+        stroke: #ffd23b;
+      }
+      #slip.max #slipb {
+        fill: #ffb21c;
+        animation: charged 0.34s ease-in-out infinite alternate;
+      }
+      #slip.fire #slipb {
+        fill: #fff1c2;
+      }
+      @keyframes charged {
+        to {
+          filter: drop-shadow(0 0 9px rgba(255, 190, 50, 0.95));
+        }
+      }
+      #oppo {
+        position: absolute;
+        right: 60px;
+        top: 480px;
+        text-align: right;
+        font:
+          600 34px/1.1 'Saira Condensed',
+          sans-serif;
+        text-shadow: 0 1px 8px #000;
+        opacity: 0;
+        transition: opacity 0.25s;
+      }
+      #oppo.show {
+        opacity: 1;
+      }
+      #oppo i {
+        display: block;
+        font-style: normal;
+        color: #6cc4ff;
       }
       /* panels */
       .panel {
@@ -846,18 +949,60 @@
       #load {
         position: absolute;
         inset: 0;
-        background: rgba(8, 5, 6, 0.55);
-        display: grid;
-        place-items: center;
-        font:
-          italic 700 60px 'Saira Condensed',
-          sans-serif;
+        background: #070708;
         z-index: 9;
+        color: #fff;
+      }
+      #lmap {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      #ltxt {
+        position: absolute;
+        left: 6%;
+        bottom: 10%;
+        display: grid;
+        gap: 10px;
+        width: 34%;
+        font-family: 'Saira Condensed', sans-serif;
+      }
+      #lname {
+        font:
+          italic 800 76px/1 'Saira Condensed',
+          sans-serif;
+      }
+      #ldesc {
+        font-size: 22px;
+        opacity: 0.75;
+      }
+      #lmsg {
+        margin-top: 18px;
+        font:
+          italic 600 24px 'Saira Condensed',
+          sans-serif;
+        letter-spacing: 0.02em;
+      }
+      #ltxt em {
+        height: 4px;
+        background: rgba(255, 255, 255, 0.15);
+      }
+      #lbar {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: #fff;
+        transition: width 0.2s;
       }
       @media (prefers-reduced-motion: reduce) {
         #toast.go,
         #big.go {
           animation-timing-function: steps(1);
+        }
+        #slip.max #slipb {
+          animation: none;
         }
       }
     </style>
@@ -872,7 +1017,7 @@
           <p id="ctag"></p>
           <ul id="stats"></ul>
           <button id="garb"><b>Garage</b><span>Choose a car and edit it</span><i id="garc"></i></button>
-          <p id="credit"></p>
+          <button class="ghost" id="credb">Credits</button>
         </div>
         <div id="gar" hidden>
           <header>
@@ -900,13 +1045,13 @@
           <div class="opts"></div>
         </div>
         <p id="keys">
-          <kbd>W</kbd>gas<kbd>S</kbd>brake<kbd>A</kbd><kbd style="margin-left: 0">D</kbd>change
-          lane<kbd>Space</kbd>nitrous<kbd>Shift</kbd>gear up<kbd>Ctrl</kbd>gear down<kbd>E</kbd>horn and
-          flash<kbd>C</kbd>camera<kbd>R</kbd>look back<kbd>H</kbd>hide display<kbd>F</kbd>full screen<kbd>Esc</kbd>pause
+          <kbd>W</kbd>gas<kbd>S</kbd>brake<kbd>A</kbd><kbd style="margin-left: 0">D</kbd>change lane<kbd>Space</kbd>nitrous and
+          slingshot<kbd>Shift</kbd>gear up<kbd>Ctrl</kbd>gear down<kbd>E</kbd>horn and flash<kbd>C</kbd>camera<kbd>Mouse drag</kbd
+          >look around<kbd>R</kbd>look back<kbd>H</kbd>hide display<kbd>F</kbd>full screen<kbd>Esc</kbd>pause
         </p>
       </section>
       <section id="hud" hidden>
-        <canvas id="map" width="150" height="330"></canvas>
+        <canvas id="map" width="230" height="330"></canvas>
         <div id="mirror"></div>
         <canvas id="tach" width="680" height="560"></canvas>
         <div id="rank">
@@ -916,7 +1061,8 @@
           <div id="time"></div>
         </div>
         <div id="toast"></div>
-        <div id="corner">Too fast for this bend</div>
+        <div id="slip"><span id="slipl"></span><svg id="slipb" viewBox="0 0 480 52" aria-hidden="true"></svg></div>
+        <div id="oppo"></div>
         <div id="big"></div>
       </section>
       <section id="pause" class="panel" hidden>
@@ -935,6 +1081,13 @@
           <ol id="rl"></ol>
           <ul id="rs"></ul>
           <div class="row"><button class="cta" id="again">Go again</button><button class="ghost garage">Main menu</button></div>
+        </div>
+      </section>
+      <section id="cred" class="panel" hidden>
+        <div>
+          <h2>Credits</h2>
+          <div id="credl"></div>
+          <div class="row"><button class="ghost" id="cclose">Close</button></div>
         </div>
       </section>
       <section id="add" class="panel" hidden>
@@ -968,7 +1121,12 @@
           <input type="file" id="file" accept=".glb" hidden />
         </div>
       </section>
-      <div id="load"><span>Building cars</span></div>
+      <div id="load">
+        <canvas id="lmap" width="1920" height="1080"></canvas>
+        <div id="ltxt">
+          <b id="lname">Kaido Nights</b><span id="ldesc"></span><i id="lmsg">Building cars</i><em><u id="lbar"></u></em>
+        </div>
+      </div>
     </div>
     <!--GAME-->
   </body>

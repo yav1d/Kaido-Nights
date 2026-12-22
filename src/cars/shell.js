@@ -10,12 +10,14 @@ export function makeShell(c, res = 1) {
     wid = rline(c.wid),
     bot = rline(c.bot),
     L = c.L;
-  const nc = Math.max(4, (10 * res) | 0),
-    nf = Math.max(4, (14 * res) | 0),
+  const nc = Math.max(4, ((c.dents ? 26 : 10) * res) | 0),
+    nf = Math.max(4, ((c.dents ? 40 : 14) * res) | 0),
     nm = Math.max(res < 0.15 ? 18 : 24, (112 * res) | 0),
     // folded cars need an even count, so a row of points lands on every crease
     fold = !!c.fold,
-    per = fold ? (res < 0.4 ? 2 : res < 0.8 ? 4 : 6) : res < 0.15 ? 1 : res < 0.4 ? 3 : res < 0.8 ? 4 : 6;
+    // moulded hollows need a finer net to come out smooth
+    soft = c.dents && res > 0.8,
+    per = soft ? 10 : fold ? (res < 0.4 ? 2 : res < 0.8 ? 4 : 6) : res < 0.15 ? 1 : res < 0.4 ? 3 : res < 0.8 ? 4 : 6;
   const { rf, kf, rr, kr } = c.plan;
   const ease = (d, r, k) =>
     d >= r ? 1 : fold ? 1 - k * (1 - d / r) : d >= r ? 1 : 1 - k * (1 - Math.sqrt(Math.max(0, 1 - (1 - d / r) ** 2)));
@@ -161,6 +163,16 @@ export function makeShell(c, res = 1) {
       q = fold ? 1 - Math.abs(x / xw) : 1 - Math.min(1.6, (x / xw) ** 2),
       qf = c.bow ? 1 - Math.min(1.6, Math.hypot(x / xw, 0.08) ** c.bow[0]) : q;
     z += wf * (-c.plan.bf * qf + (c.bow ? c.bow[1] : 0) + leanF(y)) + wr * (c.plan.br * q - leanR(y));
+    // soft hollows pressed into the bumpers (seen from the end) and the flanks (seen from the side)
+    for (const [k, a, h, ra, rh, dp, soft] of c.dents || []) {
+      const g = (u, w) => 1 - smooth(1 - soft, 1, (Math.abs(u) ** 4 + Math.abs(w) ** 4) ** 0.25);
+      if (k === 's') {
+        if (v < 5) x -= s * dp * g((z - a) / ra, (y - h) / rh) * (c.dentGrow ? smooth(a - ra, a + ra * 0.7, z) : 1);
+      } else if (k === 'f' ? d < 0.9 : L - d < 0.8) {
+        const q = dp * g((Math.abs(x) - a) / ra, (y - h) / rh);
+        z += k === 'f' ? q : -q;
+      }
+    }
     return [x, y, z - L / 2];
   }
   const rows = [];

@@ -4,7 +4,8 @@ import { apertaParts } from './aperta.js';
 import { makeShell, split, toGeo, toWalls, castY, castZ, sdPoly, facet } from './shell.js';
 import { canvas, lerp, smooth } from '../engine/util.js';
 import { plateTexture, plateSize } from './plates.js';
-import { scanBody, scanWheel } from './scan.js';
+import { scanBody, scanSide, scanWheel } from './scan.js';
+import { masuParts } from './masu.js';
 import { buildCabin, rollHoop, buildHelmet, cabinMats } from './cabin.js';
 const V3 = THREE.Vector3;
 // weld identical vertices so the GPU shades each one once
@@ -191,6 +192,22 @@ export const M = {
     envMapIntensity: 2,
     depthWrite: false,
   }),
+  // clear lamps: silver inside, hardly tinted glass
+  bowl: std({ color: 0xc9c8bb, roughness: 0.38, metalness: 0.55, emissive: 0x6d6a5c, emissiveIntensity: 0.4 }),
+  rib: std({ color: 0xd8d7c8, roughness: 0.25, metalness: 0.5 }),
+  clear: phy({
+    color: 0x8f8f7c,
+    roughness: 0.04,
+    transparent: true,
+    opacity: 0.2,
+    clearcoat: 1,
+    envMapIntensity: 1.5,
+    depthWrite: false,
+  }),
+  // coloured tail lamp glass, unlit
+  frost: phy({ color: 0x9c9888, roughness: 0.22, clearcoat: 1 }),
+  ruby: phy({ color: 0x8e0f14, roughness: 0.2, clearcoat: 1, emissive: 0x5a0306, emissiveIntensity: 0.5 }),
+  honey: phy({ color: 0xd9711c, roughness: 0.2, clearcoat: 1, emissive: 0x7a2c02, emissiveIntensity: 0.35 }),
   bucket: std({ color: 0x0b0c0e, roughness: 0.5, metalness: 0.35 }),
   chrome: std({ color: 0xd5d8db, roughness: 0.12, metalness: 1 }),
   steel: std({ color: 0x8b8e92, roughness: 0.32, metalness: 1 }),
@@ -357,6 +374,8 @@ const RIMS = {
   // five broad arms, each splitting into a Y
   star: { n: 5, w0: 0.02, w1: 0.013, y: 0.46, from: 0.3 },
   disc: { n: 8 },
+  // one-piece casting: five broad arms that flare into the rim, flat hub cover
+  cast: { n: 5 },
 };
 export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
   const sg = lite ? 28 : 52,
@@ -472,7 +491,51 @@ export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
         [r1 + 0.004, fz - 0.02],
       ]),
     );
-  for (let i = 0; i < st.n; i++) {
+  if (style === 'cast') {
+    const face = new THREE.Shape(),
+      // slim in the middle, flaring into the hub and, less, into the rim
+      half = (r) => rr * (0.118 + (r > 0.6 * rr ? 0.055 * ((r / rr - 0.6) / 0.28) ** 2 : 0.15 * ((0.6 - r / rr) / 0.25) ** 2.6)),
+      m = lite ? 8 : 18;
+    face.absarc(0, 0, r1 + 0.006, 0, Math.PI * 2);
+    for (let i = 0; i < 5; i++) {
+      const c0 = ((i + 0.5) / 5) * Math.PI * 2,
+        arm = Math.PI / 5,
+        up = [],
+        dn = [];
+      for (let k = 0; k <= m; k++) {
+        const r = lerp(0.33, 0.905, k / m) * rr,
+          // round the outer corners of the opening
+          e = Math.min(1, (0.905 - r / rr) / 0.1),
+          a = (arm - Math.asin(Math.min(0.999, half(r) / r))) * Math.sqrt(Math.max(0, 1 - (1 - e) ** 2));
+        if (a <= 0.01) continue;
+        up.push([r, c0 + a]);
+        dn.unshift([r, c0 - a]);
+      }
+      face.holes.push(new THREE.Path([...up, ...dn].map(([r, a]) => new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r))));
+    }
+    const g = new THREE.ExtrudeGeometry(face, {
+        depth: 0.022,
+        bevelSize: 0.005,
+        bevelThickness: 0.007,
+        bevelSegments: lite ? 1 : 3,
+        curveSegments: lite ? 28 : 60,
+      }).rotateY(Math.PI / 2),
+      q = g.attributes.position;
+    // the arms sink a little between hub and rim
+    for (let i = 0; i < q.count; i++) {
+      const r = Math.hypot(q.getY(i), q.getZ(i)) / rr;
+      q.setX(i, q.getX(i) + fz - 0.026 + 0.02 * Math.max(0, r - 0.35) ** 1.5);
+    }
+    b.add(rim, g);
+    b.add(rim, cyl(0.29 * rr, 0.3 * rr, 0.014, 40, fz + 0.008, 0, 0, 0, 0, -Math.PI / 2));
+    const dim = std({ color: new THREE.Color(color).multiplyScalar(0.42), metalness: 0.8, roughness: 0.5 });
+    for (let i = 0; i < 5; i++) {
+      const a = ((i + 0.5) / 5) * 6.283;
+      b.add(dim, cyl(0.011, 0.011, 0.003, 18, fz + 0.0155, Math.cos(a) * 0.19 * rr, Math.sin(a) * 0.19 * rr, 0, 0, -Math.PI / 2));
+    }
+    b.add(dim, cyl(0.013, 0.013, 0.002, 20, fz + 0.0155, 0, 0, 0, 0, -Math.PI / 2));
+  }
+  for (let i = 0; i < (style === 'cast' ? 0 : st.n); i++) {
     const a = (i / st.n) * Math.PI * 2;
     if (style === 'disc') {
       // angular slits near the edge
@@ -495,8 +558,10 @@ export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
     else if (st.cross) b.add(rim, spoke(a, 0.35), spoke(a, -0.35));
     else b.add(rim, spoke(a, st.bend || 0));
   }
-  b.add(rim, cyl(0.07, 0.075, 0.05, 28, fz - 0.028, 0, 0, 0, 0, -Math.PI / 2));
-  if (st.nut) {
+  if (style !== 'cast') b.add(rim, cyl(0.07, 0.075, 0.05, 28, fz - 0.028, 0, 0, 0, 0, -Math.PI / 2));
+  if (style === 'cast') {
+    // the hub cover is part of the casting
+  } else if (st.nut) {
     b.add(M.chrome, cyl(0.036, 0.04, 0.05, 28, fz + 0.018, 0, 0, 0, 0, -Math.PI / 2));
     b.add(M.steel, cyl(0.028, 0.036, 0.012, 28, fz + 0.048, 0, 0, 0, 0, -Math.PI / 2));
   } else {
@@ -508,7 +573,8 @@ export function buildWheel(R, tw, style, color, lite, k = 0.735, cc) {
   }
   const dr = rr * 0.8;
   b.add(
-    M.disc,
+    // wide openings: a darker disc keeps the arms readable
+    style === 'cast' ? std({ color: 0x2c2e31, roughness: 0.5, metalness: 0.75 }) : M.disc,
     L(
       [
         [0.05, h * 0.08],
@@ -604,7 +670,12 @@ function carve(c, res) {
   const dash = (m) => (x, y, z, v, d) =>
     Math.max((7.92 - m - v) * 0.08, c.cowl + 0.05 - m * 0.08 - d, d - (c.roofF - 0.015 + m * 0.08));
   const rear = (m) => (x, y, z, v, d) =>
-    Math.max((7.95 - m - v) * 0.08, c.roofR + 0.03 - m * 0.08 - d, d - (c.deck - 0.02 + m * 0.08));
+    Math.max(
+      ((c.flute ? 7.8 : 7.95) - m - v) * 0.08,
+      c.roofR + 0.03 - m * 0.08 - d,
+      // rounded lower corners
+      d - (c.deck - 0.02 + m * 0.08) + (c.flute ? 0.2 * (1 - smooth(7.75, 8.3, v)) ** 2 : 0),
+    );
   // edge of a bowed screen, and the pillar kept between it and the side window
   const edge = (d) => Math.min(sh.house(d) - 0.02, sh.xr(d) - 0.06 + 0.2 * smooth(1.6, c.screen[1] - 0.1, d)),
     post = (d, x, m) => (c.screen ? edge(d) + 0.065 - m * 0.1 - 0.4 * smooth(c.roofF, c.roofF + 0.12, d) - x : -1);
@@ -613,12 +684,12 @@ function carve(c, res) {
       const g = sh.top(d) - sh.belt(d);
       return Math.max(
         (5.75 - m - v) * 0.06,
-        (v - 7.28 - m) * 0.06,
+        (v - (c.qTop || 7.28) + (c.flute ? 0.5 * (1 - smooth(1.6, 2.2, d)) : 0) - m) * 0.06,
         qa - m * 0.08 - d,
         c.qRound
           ? d - qb - m * 0.08 + c.qRound * (1 - Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs((v - 6.35) / 0.98)) ** 2)))
           : d - (qb + m * 0.08 - (y - sh.belt(qb)) * sl),
-        0.09 - m * 0.08 - g,
+        (c.qMin ?? 0.09) - m * 0.08 - g,
         post(d, x, m),
       );
     };
@@ -765,7 +836,7 @@ function carve(c, res) {
   for (const q of c.intake || []) {
     take('void', reg(q, 0.5));
     if (c.redLine === c.intake.indexOf(q)) take('red', reg(q, 0.5, true, 0.02));
-    else if (hi) take('trim', reg(q, 0.5, true, 0.018));
+    else if (hi && !c.bareMouth) take('trim', reg(q, 0.5, true, 0.018));
   }
   if (c.fog) take('void', reg(c.fog, 0.6));
   if (c.hoodCarb) {
@@ -774,7 +845,8 @@ function carve(c, res) {
     take('carbon', (x, y, z, v, d) => Math.max(sdPoly(c.hoodCarb, x, d), 0.33 - y));
     take('carbon', (x, y, z, v, d) => Math.max(sdPoly(c.spineCarb, x, d), (5 - v) * 0.1, d - L + 0.003));
   }
-  if (c.lipDark) take('chin', (x, y, z, v, d) => Math.max(d - c.fa, y - c.lipDark));
+  if (c.lipDark)
+    take('chin', (x, y, z, v, d) => Math.max(d - c.fa, y - c.lipDark - (c.flute ? 0.07 * smooth(0.45, 0.85, x) : 0)));
   if (c.turn) {
     take('amber', reg(c.turn, 0.6, true, 0.003));
     if (hi) take('trim', reg(c.turn, 0.6, true, 0.011));
@@ -820,7 +892,9 @@ function carve(c, res) {
   if (c.side2) take(c.roadster ? 'vent' : 'void', (x, y, z, v, d) => Math.max(sdPoly(c.side2, d, y), (v - 5) * 0.1));
   for (const q of c.carb || []) take('carbon', (x, y, z, v, d) => Math.max(sdPoly(q, d, y), (v - 5) * 0.1));
   if (hi) {
-    take('trim', (x, y, z, v, d) => Math.max(L - d - 0.4, y - (c.wing === 'active' ? 0.4 : 0.33) + (L - d) * 0.3));
+    take('trim', (x, y, z, v, d) =>
+      Math.max(L - d - 0.4, y - (c.wing === 'active' ? 0.4 : c.flute ? 0.24 : 0.33) + (L - d) * 0.3),
+    );
     if (!c.pill && !c.roadster) {
       const y = c.plateY || 0.44,
         q = c.rounds?.length && c.open ? 0.27 : 0.3;
@@ -838,7 +912,8 @@ function carve(c, res) {
       bank('gap', m);
       body = cat(cat(o, l), k);
     };
-    for (const q of c.sideCuts || [])
+    const at = (z, d) => (c.flute ? z + L / 2 : d);
+    for (const q of c.sideCuts || c.cuts || [])
       for (let i = 0; i < q.length - 1; i++) {
         const [ad, ay] = q[i],
           [bd, by] = q[i + 1],
@@ -846,10 +921,16 @@ function carve(c, res) {
           ud = (bd - ad) / l,
           uy = (by - ay) / l;
         G(
-          (x, y, z, v, d) => (d - ad) * uy - (y - ay) * ud,
+          (x, y, z, v, d) => (at(z, d) - ad) * uy - (y - ay) * ud,
           (x, y, z, v, d) => {
-            const t = (d - ad) * ud + (y - ay) * uy;
-            return Math.max(-w - t, t - l - w, (v - 6.2) * 0.1, (q[0][0] < 0.2 ? 0.74 : 0.55) - x);
+            const t = (at(z, d) - ad) * ud + (y - ay) * uy;
+            return Math.max(
+              -w - t,
+              t - l - w,
+              (v - 6.2) * 0.1,
+              (q[0][0] < 0.2 ? 0.74 : 0.55) - x,
+              c.flute && d > L - 0.4 ? 0.72 - x : -1,
+            );
           },
         );
       }
@@ -877,7 +958,7 @@ function carve(c, res) {
         (x, y) => y - 0.245,
         (x, y, z, v, d) => Math.max((c.doorLeanF ? c.doorLeanF[3] : c.door[0]) - d, d - c.door[c.door.length - 1], (v - 5) * 0.1),
       );
-    const hx = (d) => lerp(c.hw * 0.7, c.hw * 0.8, smooth(0.2, c.cowl, d));
+    const hx = (d) => lerp(c.hw * 0.7, c.hw * 0.8, smooth(0.2, c.cowl, d)) + (c.flute ? 0.045 : 0);
     if (c.roadster)
       // the seam carries on from the flap to the corner of the mouth
       G(
@@ -905,7 +986,7 @@ function carve(c, res) {
         (x, y, z, v, d) => Math.max(0.2 - d, d - c.cowl - 0.02, (5 - v) * 0.1),
       );
     G(
-      (x, y, z, v, d) => d - (c.hoodFlap ? 0.14 : 0.2),
+      (x, y, z, v, d) => d - (c.hoodFlap ? 0.14 : c.noseSeam || 0.2),
       (x, y, z, v, d) => Math.max(x - (c.hoodFlap ? 0.75 : hx(0.2)), ((c.hoodFlap ? 4 : 5) - v) * 0.1),
     );
     const tx = c.hw * 0.78;
@@ -926,12 +1007,17 @@ function carve(c, res) {
         (x) => x - tx,
         (x, y, z, v, d) => Math.max(c.deck + 0.03 - d, (5.3 - v) * 0.1),
       );
-    if (!c.sideCuts)
+    if (!c.sideCuts && !c.cuts)
       G(
         (x, y) => y - 0.62,
         (x, y, z, v, d) => Math.max(c.ra + 0.4 - d, 0.6 - x),
       );
-    if (!c.sideCuts)
+    if (c.bootSeam)
+      G(
+        (x, y) => y - c.bootSeam[0],
+        (x, y, z, v, d) => Math.max(x - c.bootSeam[1], L - d - 0.4),
+      );
+    if (!c.sideCuts && !c.cuts)
       G(
         (x, y) => y - 0.5,
         (x, y, z, v, d) => Math.max(d - c.fa + 0.36, 0.3 - d),
@@ -1229,6 +1315,65 @@ function buildWing(add, kind, { c, dy, roofY, paint, endX, endY, top }) {
     solid.computeVertexNormals();
     add(paint, solid);
   }
+  if (kind === 'bow') {
+    // one painted arch: broad feet on the haunches sweep up, narrow and roll over into the blade
+    const fx = Math.min(endX - 0.05, 0.65 * (W / 0.905)),
+      e0 = L / 2 - 0.44,
+      y0 = top(L - 0.44) - 0.05,
+      tp = dy + 0.22,
+      k = [
+        // x, height, leading edge, trailing edge, thickness
+        [fx - 0.01, Math.min(y0, endY) - 0.09, e0 - 0.27, e0 + 0.235, 0.03],
+        [fx - 0.006, y0 + 0.015, e0 - 0.23, e0 + 0.225, 0.03],
+        [fx - 0.04, lerp(y0, tp, 0.45), e0 - 0.06, e0 + 0.215, 0.028],
+        [fx - 0.095, lerp(y0, tp, 0.76), e0 + 0.04, e0 + 0.245, 0.026],
+        [fx - 0.2, lerp(y0, tp, 0.945), e0 + 0.085, e0 + 0.29, 0.024],
+        [fx * 0.38, tp + 0.004, e0 + 0.1, e0 + 0.305, 0.021],
+        [0, tp + 0.012, e0 + 0.1, e0 + 0.31, 0.021],
+      ],
+      C = (i) => new THREE.CatmullRomCurve3(k.map((q) => new THREE.Vector3(q[0], q[1], q[i]))),
+      le = C(2),
+      te = C(3),
+      n = 60,
+      m = 26,
+      P = [],
+      I = [];
+    for (let i = -n; i <= n; i++) {
+      const s = i < 0 ? -1 : 1,
+        t = 1 - Math.abs(i) / n,
+        a = le.getPoint(t),
+        z1 = te.getPoint(t).z,
+        g = le.getTangent(t),
+        l = Math.hypot(g.x, g.y) || 1,
+        // outward from the arch
+        nx = (i === 0 ? 0 : -g.y / l) * -s,
+        ny = i === 0 ? 1 : Math.abs(g.x / l),
+        th = lerp(k[0][4], k[6][4], t);
+      for (let j = 0; j < m; j++) {
+        const q = (j / m) * Math.PI * 2,
+          u = (1 - Math.cos(q)) / 2,
+          w = Math.sin(q) * th * (1 - 0.62 * u) * (u > 0.97 ? 0.5 : 1);
+        // the level part tips up toward the back
+        P.push(s * a.x + nx * w, a.y + ny * w + 0.03 * (u - 0.5) * smooth(0.55, 0.9, t), lerp(a.z, z1, u));
+      }
+    }
+    for (let i = 0; i < 2 * n; i++)
+      for (let j = 0; j < m; j++) {
+        const a = i * m + j,
+          e = i * m + ((j + 1) % m);
+        I.push(a, a + m, e, e, a + m, e + m);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setIndex(I);
+    g.computeVertexNormals();
+    // the top of the blade must face the sky
+    if (g.attributes.normal.getY(n * m + (m >> 2)) < 0) {
+      flipG(g);
+      g.computeVertexNormals();
+    }
+    add(paint, g);
+  }
   if (kind === 'hoop') {
     // painted side plates rise from the haunches, bow outward and end in a point just above a straight dark blade
     const ex = endX - 0.07,
@@ -1451,6 +1596,7 @@ export const RIM_LIST = {
   petal: 'Petal',
   fan: 'Fan',
   turbine: 'Turbine',
+  cast: 'Cast five',
   disc: 'Aero disc',
 };
 // only the pillars, roof and cowl are ever seen from inside
@@ -1475,9 +1621,16 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   keep = new Set([paint, tail, tail2, M.glass, M.wind, M.lens, M.inner, headMat]);
   // a rival wearing this much carbon keeps the real weave
   if (c.roadster) keep.add(M.weave).add(M.skirt);
+  if (c.flute) keep.add(M.clear);
   b.add(paint, toGeo(p.paint));
   const K = lite ? null : cabinMats(c, sh.top(c.cowl));
-  if (!lite) b.add(K.liner, toGeo(cabinSkin(p.paint.concat(p.trim || [], (c.house && p.carbon) || []), c), { off: -0.018 }));
+  if (!lite)
+    b.add(
+      K.liner,
+      toGeo(cabinSkin(p.paint.concat(p.trim || [], ((c.house || (c.roofTrim && c.cabin === 'pilot')) && p.carbon) || []), c), {
+        off: -0.018,
+      }),
+    );
   const add = (m, k, o) => p[k] && b.add(m, toGeo(p[k], o));
   add(M.gloss, 'trim');
   add(M.void, 'gap', { off: -0.003 });
@@ -1598,8 +1751,8 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   }
   add(pane, 'glass');
   add(M.wind, 'wind');
-  add(M.lens, 'head');
-  add(M.bucket, 'head', { off: -0.035 });
+  add(c.flute ? M.clear : M.lens, 'head');
+  add(c.flute ? M.bowl : M.bucket, 'head', { off: -0.035 });
   const led = c.tailPoly && c.tailPoly[0][0] >= 0;
   add(led ? tail2 : tail, 'tail');
   add(c.drlColor ? std({ color: c.drlColor, emissive: c.drlColor, emissiveIntensity: 1.5 }) : headMat, 'drl');
@@ -1621,11 +1774,51 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   for (const [x, y, r] of c.proj) {
     const h = F(x, y);
     if (!h) continue;
+    // clear lamps show everything, so it all sits deeper
+    const o = c.flute ? 0.022 : 0;
     for (const s of [-1, 1]) {
-      b.add(headMat, tf(new THREE.SphereGeometry(r * 0.62, 18, 12), s * x, y, h.z + 0.045));
-      b.add(M.chrome, tf(new THREE.TorusGeometry(r * 0.86, r * 0.16, 8, 28), s * x, y, h.z + 0.03));
-      b.add(headMat, tf(new THREE.TorusGeometry(r * 1.08, 0.0035, 6, 32), s * x, y, h.z + 0.022));
+      b.add(headMat, tf(new THREE.SphereGeometry(r * (c.flute ? 0.46 : 0.62), 18, 12), s * x, y, h.z + 0.045 + o));
+      b.add(M.chrome, tf(new THREE.TorusGeometry(r * 0.86, r * 0.16, 8, 28), s * x, y, h.z + 0.03 + o));
+      b.add(c.flute ? M.chrome : headMat, tf(new THREE.TorusGeometry(r * 1.08, 0.0035, 6, 32), s * x, y, h.z + 0.022 + o));
     }
+  }
+  if (c.flute && !c.frontPlate) {
+    // empty number plate bracket on the nose
+    const z = F(0, 0.415).z,
+      q = new THREE.Shape();
+    q.moveTo(-0.187, 0.046);
+    q.lineTo(0.187, 0.046);
+    q.lineTo(0.18, -0.046);
+    q.lineTo(0.145, -0.046);
+    q.bezierCurveTo(0.12, 0.004, -0.12, 0.004, -0.145, -0.046);
+    q.lineTo(-0.18, -0.046);
+    const e = new THREE.ExtrudeGeometry(q, { depth: 0.022, bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 1 });
+    b.add(M.matte, tf(e, 0, 0.415, z - 0.016));
+    for (const s of [-1, 1]) b.add(M.steel, tf(new THREE.SphereGeometry(0.006, 10, 8), s * 0.14, 0.42, z - 0.019));
+  }
+  // main beam: a silver bowl behind fine upright ribs
+  if (c.flute) {
+    const [x, y, r] = c.flute,
+      h = F(x, y);
+    if (h)
+      for (const s of [-1, 1]) {
+        const z = h.z + 0.034;
+        b.add(
+          M.chrome,
+          tf(
+            new THREE.SphereGeometry(r, 28, 14, 0, 6.3, 0, 1.15).rotateX(Math.PI / 2).scale(1, 0.92, 0.34),
+            s * x,
+            y,
+            z - r * 0.1,
+          ),
+        );
+        b.add(headMat, tf(new THREE.SphereGeometry(r * 0.2, 14, 10), s * x, y, z - 0.012));
+        for (let i = -6; i <= 6; i++) {
+          const o = (i / 7) * r,
+            l = Math.sqrt(r * r - o * o) * 1.7;
+          b.add(M.rib, rbox(0.0035, l, 0.004, 0.0015, s * (x + o), y, z - 0.02 - 0.0));
+        }
+      }
   }
   // two lamps in each pod, facing up and forward along the wing crest
   for (const [x0, d0, r, rd] of c.pods || [])
@@ -1842,6 +2035,17 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
       hb.add(M.void, tf(cap, s * q.x, q.y, q.d - L / 2 + 0.03));
     }
   if (c.roadster) apertaParts({ b, hb, M, paint, sh, c, L, F, Rr, tf, tube, rbox, extrudeX, castY, lite });
+  if (c.masu) masuParts({ b, M, paint, sh, c, L, castY, tf, rbox, extrudeX });
+  if (c.masu && lite)
+    // the coarse rival shell can miss a light pixel, so rivals get them as tiles
+    for (const q of c.tails.slice(0, 4)) {
+      const x = (q[0][0] + q[1][0]) / 2,
+        y = (q[0][1] + q[2][1]) / 2,
+        h = Rr(x, y);
+      if (h)
+        for (const s of [-1, 1])
+          b.add(tail, orient(rbox(q[1][0] - q[0][0], q[2][1] - q[0][1], 0.004, 0.001), h, s * x, y, 0.002));
+    }
   if (hb !== b) {
     humpG = hb.meshes(new THREE.Group(), false);
     g.add(humpG);
@@ -1868,6 +2072,25 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
         const m = warm === 'white' ? M.reverse : warm === 'amber' ? M.amber : tail;
         for (const s of [-1, 1]) {
           b.add(M.gloss, orient(new THREE.CircleGeometry(r, 32), h, s * x, y, 0.004));
+          if (c.glassLamps) {
+            // plain coloured lenses; the two red ones carry the running and brake light
+            const red = !['white', 'amber'].includes(warm),
+              gl = warm === 'white' ? M.frost : warm === 'amber' ? M.honey : M.ruby;
+            b.add(
+              gl,
+              orient(
+                new THREE.SphereGeometry(r * 0.96, 30, 10, 0, 6.3, 0, 1.2).rotateX(Math.PI / 2).scale(1, 1, 0.12),
+                h,
+                s * x,
+                y,
+                0.003,
+              ),
+            );
+            b.add(M.chrome, orient(new THREE.TorusGeometry(r * 0.97, 0.0022, 6, 44), h, s * x, y, 0.005));
+            if (red && warm !== 'plain')
+              b.add(tail, orient(new THREE.TorusGeometry(r * 0.72, r * 0.09, 8, 44), h, s * x, y, 0.008));
+            continue;
+          }
           if (warm === 'led') {
             // red halo round a clear centre, in a polished bezel
             b.add(M.chrome, orient(new THREE.TorusGeometry(r * 1.02, 0.005, 8, 40), h, s * x, y, 0.006));
@@ -1923,6 +2146,8 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
           y = c.wheelR + Math.sin(a) * Ra,
           zz = z + Math.cos(a) * Ra;
         if (y < sh.bot(zz + L / 2) + 0.0) continue;
+        // the black lip has no painted edge
+        if (c.flute && zz < zf && y < c.lipDark + 0.07) continue;
         // no painted edge where the lower tail is carbon
         if (c.rearCarb && zz > zr && y < c.rearCarb[2][1]) continue;
         if (c.cornerCarb && zz > zr && y < c.cornerCarb) continue;
@@ -1938,12 +2163,18 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   b.add(
     M.black,
     sh.bot(L) > 0.28 ? box(W * 1.1, 0.03, L - 1.3, 0, yb + 0.05, -0.4) : box(W * 1.1, 0.03, L - 0.5, 0, yb + 0.05, 0),
-    box(W * 1.86, 0.03, c.ra - c.fa - 2 * Ra - 0.02, 0, yb + 0.04, (zf + zr) / 2),
+    box(W * (c.skirt === 2 ? 1.7 : 1.86), 0.03, c.ra - c.fa - 2 * Ra - 0.02, 0, yb + 0.04, (zf + zr) / 2),
   );
   for (const s of c.skirt ? [] : [-1, 1])
     b.add(M.matte, rbox(0.07, 0.06, c.ra - c.fa - 2 * Ra - 0.03, 0.012, s * (W * 0.95), yb + 0.005, (zf + zr) / 2));
   // painted side skirts: they swell out below the doors
-  if (c.skirt) {
+  if (c.skirt === 2)
+    for (const s of [-1, 1])
+      b.add(
+        M.black,
+        rbox(0.1, 0.02, zr - zf - 2 * Ra - 0.02, 0.005, s * (sh.sideX((zf + zr) / 2, 0.3) - 0.055), 0.192, (zf + zr) / 2),
+      );
+  else if (c.skirt) {
     const z0 = zf + Ra + 0.03,
       z1 = zr - Ra - 0.03,
       n = 14;
@@ -1983,8 +2214,24 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   if (c.marker)
     for (const s of [-1, 1]) {
       const z = c.marker[0] - L / 2;
-      b.add(M.amber, rbox(0.012, 0.028, 0.055, 0.005, s * (sh.sideX(z, c.marker[1]) + 0.003), c.marker[1], z));
+      if (c.handle)
+        b.add(
+          M.amber,
+          tf(
+            new THREE.CapsuleGeometry(0.0165, 0.028, 6, 18).rotateX(Math.PI / 2).scale(0.4, 1, 1),
+            s * (sh.sideX(z, c.marker[1]) + 0.001),
+            c.marker[1],
+            z,
+          ),
+        );
+      else b.add(M.amber, rbox(0.012, 0.028, 0.055, 0.005, s * (sh.sideX(z, c.marker[1]) + 0.003), c.marker[1], z));
     }
+  if (c.flute && !lite) {
+    // rear wiper, parked on the right of the glass
+    const p = (x, d, up) => [x, castY(all, x, d - L / 2) + up, d - L / 2];
+    b.add(M.black, tube([p(0.36, 3.7, 0.012), p(0.45, 3.66, 0.03), p(0.5, 3.52, 0.026)], 0.007, 16, 8));
+    b.add(M.black, tube([p(0.3, 3.71, 0.01), p(0.42, 3.64, 0.012), p(0.51, 3.5, 0.01)], 0.0055, 16, 8));
+  }
   if (c.third) {
     const [y, w] = c.third,
       h = Rr(0, y);
@@ -2084,12 +2331,12 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     // corner winglets, tips turned up
     for (const s of [-1, 1]) {
       const z = e - 0.2;
-      b.add(M.matte, rbox(s < 0 ? 0.2 : 0.34, 0.014, 0.17, 0.005, s * (s < 0 ? 0.83 : 0.76), 0.205, z));
+      b.add(M.matte, rbox(s < 0 ? 0.2 : 0.34, 0.014, 0.17, 0.005, s * (s < 0 ? 0.69 : 0.62), 0.205, z));
       b.add(
         M.matte,
         tf(
           new THREE.TorusGeometry(0.032, 0.007, 8, 18, Math.PI).scale(1, 1, 12),
-          s * 0.93,
+          s * 0.79,
           0.237,
           z,
           0,
@@ -2098,19 +2345,19 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
         ),
       );
     }
-    // carbon heat patch in the bumper above the tailpipe
+    // rounded cut-out in the bumper for the tailpipe
     const P = [],
       I = [],
       n = 14,
       m = 6,
-      x0 = px - 0.15,
-      x1 = px + 0.15;
+      x0 = px - 0.09,
+      x1 = px + 0.09;
     let lo = 0.2;
     while (lo < 0.4 && !(Rr(Math.abs(px), lo)?.z > 0)) lo += 0.005;
     for (let i = 0; i <= n; i++) {
       const q = (i / n) * 2 - 1,
         x = lerp(x0, x1, i / n),
-        hi = lo + 0.105 * (1 - q ** 4) + 0.004;
+        hi = lo + 0.075 * Math.sqrt(Math.max(0, 1 - q ** 4)) + 0.004;
       for (let j = 0; j <= m; j++) {
         const y = lerp(lo + 0.003, hi, j / m),
           h = Rr(Math.abs(x), y);
@@ -2130,7 +2377,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     const uv = [];
     for (let i = 0; i < P.length; i += 3) uv.push(P[i] * 1.5, P[i + 1] * 1.5);
     q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    b.add(M.carbon, q);
+    b.add(M.void, q);
   }
   if (c.rearFrame)
     for (const s of [-1, 1]) {
@@ -2343,7 +2590,21 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     sideGlass.push(m);
   };
   for (const s of [-1, 1]) {
-    for (const q of c.flushDoor ? [] : c.door.slice(1)) {
+    if (c.handle) {
+      // rounded pull with a lock at its back end, in a shallow dark cup
+      const [d, y] = c.handle,
+        z = d - L / 2,
+        x = sh.sideX(z, y),
+        pill = (l, h, w) => new THREE.CapsuleGeometry(h, l, 6, 18).rotateX(Math.PI / 2).scale(w / h, 1, 1);
+      b.add(M.gloss, tf(pill(0.2, 0.0285, 0.004), s * x, y, z));
+      b.add(paint, tf(pill(0.2, 0.024, 0.013), s * (x + 0.004), y + 0.002, z));
+      b.add(M.void, tf(pill(0.085, 0.009, 0.004), s * (x + 0.0135), y - 0.012, z - 0.015));
+      b.add(
+        M.chrome,
+        tf(new THREE.CylinderGeometry(0.009, 0.009, 0.004, 18).rotateZ(Math.PI / 2), s * (x + 0.017), y + 0.002, z + 0.1),
+      );
+    }
+    for (const q of c.flushDoor || c.handle ? [] : c.door.slice(1)) {
       const z = q - 0.14 - L / 2;
       b.add(paint, rbox(0.022, 0.026, 0.15, 0.008, s * (sh.sideX(z, hy) + 0.008), hy, z));
       b.add(M.void, box(0.004, 0.034, 0.11, s * (sh.sideX(z, hy) + 0.001), hy - 0.004, z + 0.004));
@@ -2380,8 +2641,8 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
       continue;
     }
     const md = c.mirD || c.qw[0] - 0.03,
-      my = sh.belt(md) + 0.1,
-      mx = W * 0.98 + 0.05,
+      my = sh.belt(md) + (c.flute ? 0.135 : 0.1),
+      mx = W * 0.98 + (c.flute ? -0.035 : 0.05),
       mz = md - L / 2;
     const shell = new THREE.SphereGeometry(1, 28, 18);
     const a = shell.attributes.position;
@@ -2397,7 +2658,12 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     shell.computeVertexNormals();
     b.add(c.capBlack ? M.carbon : paint, tf(shell, s * mx, my, mz, 0, -s * 0.12));
     glass(new THREE.PlaneGeometry(0.172, 0.1), s, s * mx, my, mz + 0.0262, -s * 0.12);
-    b.add(M.gloss, rbox(0.14, 0.022, 0.05, 0.008, s * (mx - 0.1), my - 0.055, mz + 0.0, 0, 0, s * 0.35));
+    b.add(
+      c.dents ? paint : M.gloss,
+      c.flute
+        ? rbox(0.11, 0.03, 0.07, 0.012, s * (mx - 0.015), my - 0.085, mz, 0, 0, s * 1.15)
+        : rbox(0.14, c.dents ? 0.034 : 0.022, 0.05, 0.008, s * (mx - 0.1), my - 0.055, mz + 0.0, 0, 0, s * 0.35),
+    );
   }
   const wy = (d) => sh.top(d);
   if (c.screen) {
@@ -2569,7 +2835,8 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
   if (c.frontPlate) mount(1, c.frontPlate, 0.06);
   setPlate({ plates }, c.plate || 'jp', plate);
   const by = c.badgeY || c.rounds ? c.badgeY || 0.79 : c.wing === 'active' ? 0.78 : c.tailPoly[0][1] - 0.06,
-    bh = Rr(c.wing === 'active' ? 0 : 0.0, by);
+    bx = 0,
+    bh = Rr(bx, by);
   if (bh) {
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(0.2, 0.05),
@@ -2583,7 +2850,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
       }),
     );
     const n = new V3(...bh.n);
-    m.position.set(0, by, bh.z).addScaledVector(n, 0.006);
+    m.position.set(bx, by, bh.z).addScaledVector(n, 0.006);
     m.quaternion.setFromUnitVectors(new V3(0, 0, 1), n);
     g.add(m);
   }
@@ -2941,6 +3208,16 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     g.add(wingG);
     for (const q of plates) g.add(q.o);
     scan = scanBody(c, { paint, pane, M, g, tail, lite });
+    if (scan.roof) {
+      // rivals keep it on; the player's car shows it as the garage says
+      scan.roof.visible = lite || !!c.hardtop;
+      if (!lite) {
+        // the stored roof stands in for the lofted one
+        if (topG) g.remove(topG);
+        topG = scan.roof;
+      }
+    }
+    if (!lite && scan.outer) sh.skin = scanSide(c.scan);
     if (K) b.add(K.liner, toGeo(cabinSkin(p.paint.concat(p.trim || []), c), { off: -0.03 }));
     if (!lite)
       for (const s of [-1, 1]) glass(squircle(c.mirG[3], c.mirG[4]), s, s * c.mirG[0], c.mirG[1], c.mirG[2], -s * c.mirG[5]);
@@ -3180,6 +3457,7 @@ export function buildCar(c, { color = c.color, cockpit = false, plate = '', lite
     wingG,
     wp,
     scanWing: scan?.wing,
+    outer: scan?.outer || [],
     tail,
     tail2,
     wheels,
