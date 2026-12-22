@@ -19,6 +19,9 @@ import shiro from './scans/shiro.bin';
 import homura from './scans/homura.bin';
 import hayate from './scans/hayate.bin';
 import varan from './scans/varan.bin';
+import bastion from './scans/bastion.bin';
+import orrery from './scans/orrery.bin';
+import hati from './scans/hati.bin';
 import zefiro from './scans/zefiro.bin';
 const FILES = {
     tsurugi,
@@ -39,6 +42,9 @@ const FILES = {
     homura,
     hayate,
     varan,
+    bastion,
+    orrery,
+    hati,
     zefiro,
   },
   SCAN = {};
