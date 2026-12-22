@@ -45,6 +45,21 @@ const SAVE = 'kaido-drag-v1',
 export function createDrag(X) {
   const { scene, G, set, key, snd, cam, puff } = X,
     V3 = THREE.Vector3;
+  // on a phone nothing scrolls: parts are shown one kind at a time, and lists of cars a page at a time
+  const PAGE = 8;
+  let page = 0,
+    kindOf = 'engine';
+  const paged = (l) => {
+    if (!X.phone) return [l, ''];
+    const n = Math.max(1, Math.ceil(l.length / PAGE));
+    page = (page + n) % n;
+    return [
+      l.slice(page * PAGE, (page + 1) * PAGE),
+      n > 1
+        ? `<div class="lpage"><button data-pg="-1" aria-label="Previous page">‹</button><span>${page + 1} of ${n}</span><button data-pg="1" aria-label="Next page">›</button></div>`
+        : '',
+    ];
+  };
   let note = '', // shown at the top of the lobby; loading may leave one
     garage = load(),
     race = null, // the running RaceManager
@@ -243,6 +258,7 @@ export function createDrag(X) {
     // the race tab has to fit without scrolling, so it goes without the car's figures and sits a little tighter
     $('lstats').hidden = tab === 'race';
     $('lobp').classList.toggle('race', tab === 'race');
+    $('lobby').dataset.tab = tab;
     $('lstats').innerHTML =
       bar('Power', s.hp + ' hp', Math.sqrt(s.hp / 2800), Math.sqrt(p.hp / 2800)) +
       bar('Weight', s.mass.toLocaleString() + ' kg', 1 - (s.mass - 900) / 1900, 1 - (p.mass - 900) / 1900) +
@@ -258,6 +274,7 @@ export function createDrag(X) {
     $('lb').scrollTop = at;
     const fitting = tab === 'parts' && Object.keys(plan).length > 0;
     $('lbuy').hidden = !fitting && (tab !== 'dealer' || !look);
+    $('lobby').classList.toggle('deal', !$('lbuy').hidden);
     if (fitting) $('lbuy').innerHTML = planCard(c, s, p, own);
     else if (tab === 'dealer' && look) $('lbuy').innerHTML = offerCard(c, s);
     note = '';
@@ -288,7 +305,7 @@ export function createDrag(X) {
               .map(([n, v]) => `<button data-bv="${v}" class="${v === w.bet ? 'on' : ''}">${n}<small>${cash(v)}</small></button>`)
               .join('')}</div>` +
             `<p class="lsub" id="lbo">${outcome(w.bet)}</p>`) +
-      `</div>${few ? '<p class="lsub">Pink slips open once you own a second car.</p>' : ''}<div class="lriv" id="lrv">${foes(w)}</div>`
+      `</div>${few ? '<p class="lsub few">Pink slips open once you own a second car.</p>' : ''}${X.phone ? '<button class="ghost ltest" data-da="test">Test run, no stake</button>' : ''}<div class="lriv" id="lrv">${foes(w)}</div>`
     );
   }
   // smallest, usual, high and the most they can put down, without repeats
@@ -396,10 +413,20 @@ export function createDrag(X) {
     );
   }
   function parts(c, s, own) {
+    const all = partsFor(model(c.model));
+    if (!all.includes(kindOf)) kindOf = all[0];
     return (
+      (X.phone
+        ? `<div class="lkinds">${all
+            .map(
+              (k) =>
+                `<button data-pk="${k}" class="${k === kindOf ? 'on' : ''}${plan[k] === undefined ? '' : ' plan'}">${partOf(model(c.model), k).name}</button>`,
+            )
+            .join('')}</div>`
+        : '') +
       classCard(s) +
       '<p class="lsub">Click a part to see what it changes. Nothing is bought until you say so.</p>' +
-      partsFor(model(c.model))
+      (X.phone ? [kindOf] : all)
         .map((k) => {
           const p = partOf(model(c.model), k);
           return (
@@ -438,7 +465,8 @@ export function createDrag(X) {
     );
   }
   function cars() {
-    return `<div class="lriv">${garage.cars
+    const [shown, pager] = paged(garage.cars);
+    return `<div class="lriv">${shown
       .map((c) => {
         const s = specs(c),
           on = c.uid === garage.car.uid,
@@ -447,7 +475,7 @@ export function createDrag(X) {
           on ? '<button disabled>Driving</button>' : `<button data-du="${c.uid}">Drive</button>`
         }${garage.cars.length > 1 ? `<button class="sell" data-ds="${c.uid}">${selling === c.uid ? 'Confirm' : 'Sell'} ${cash(worth)}</button>` : ''}</div>`;
       })
-      .join('')}</div>`;
+      .join('')}</div>${pager}`;
   }
   let selling = '';
   // worked out once: every price depends on the cars around it
@@ -483,7 +511,8 @@ export function createDrag(X) {
           }[shop.sort],
         )
         // the car on offer leads the list
-        .sort((a, b) => (b.c.id === deal) - (a.c.id === deal));
+        .sort((a, b) => (b.c.id === deal) - (a.c.id === deal)),
+      [tiles, pager] = paged(shown);
     return (
       `<div class="lshop"><div class="chips"><button data-sc="" class="${shop.cls ? '' : 'on'}">All</button>${CLASSES.filter(
         (k) => has.has(k[0]),
@@ -503,7 +532,7 @@ export function createDrag(X) {
         .map(([k, n]) => `<option value="${k}"${k === shop.sort ? ' selected' : ''}>${n}</option>`)
         .join('')}</select></div>` +
       (shown.length
-        ? `<div class="lcars">${shown
+        ? `<div class="lcars">${tiles
             .map(({ c, pi, list, ask }) => {
               const k = CLASSES.find((q) => q[0] === classOf(pi)),
                 n = garage.cars.filter((q) => q.model === c.id).length,
@@ -512,7 +541,7 @@ export function createDrag(X) {
                 cut ? `<u>${MONEY.offer * 100}% off</u>` : n ? '<u class="mine">Owned</u>' : ''
               }<b>${c.name}</b><span>${Math.round(c.eng.kw * 1.341)} hp, ${DRIVE_NAME[driveOf(c)]}</span><strong>${cash(ask)}${cut ? `<s>${cash(list)}</s>` : ''}</strong></button>`;
             })
-            .join('')}</div>`
+            .join('')}</div>${pager}`
         : '<p class="lsub">No car fits. Win a race or two, or clear the filters.</p>')
     );
   }
@@ -550,8 +579,15 @@ export function createDrag(X) {
   D.click = (b) => {
     const d = b.dataset;
     if (!d.ds) selling = '';
-    if (d.dt) {
+    if (d.pg) {
+      page += +d.pg;
+      render();
+    } else if (d.pk) {
+      kindOf = d.pk;
+      render();
+    } else if (d.dt) {
       tab = d.dt;
+      page = 0;
       if (tab !== 'dealer') unlook();
       render();
       $('lb').scrollTop = 0;
@@ -573,6 +609,7 @@ export function createDrag(X) {
       rebet();
     } else if (d.sc !== undefined) {
       shop.cls = d.sc;
+      page = 0;
       render();
       $('lb').scrollTop = 0;
     } else if (d.dv) view1(d.dv);
@@ -631,6 +668,7 @@ export function createDrag(X) {
       render();
     } else if (d.da === 'can') {
       shop.can = !shop.can;
+      page = 0;
       render();
     } else if (d.dk) {
       kind = d.dk;
@@ -656,6 +694,7 @@ export function createDrag(X) {
     }
     if (q.sort !== undefined) {
       shop.sort = e.target.value;
+      page = 0;
       render();
       return true;
     }
