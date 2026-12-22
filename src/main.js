@@ -644,23 +644,36 @@ const NEON = {
 const TRIMC = ['#1f2023', '#8c1a16', '#6b4226', '#b8a888', '#d8d4cc', '#1f3a66', '#c08a08', '#2f5a48'],
   THREADC = ['#d8d8d8', '#b3191f', '#e8541a', '#d19c14', '#2c62c4', '#3a9a5a'],
   LUMC = ['#ffffff', '#ff3030', '#ff7a3c', '#ffd070', '#3cff8a', '#3cc8ff', '#4a6aff', '#c050ff'];
-const STAGE = [
-    ['Stock', 1],
-    ['Stage 1', 1.08],
-    ['Stage 2', 1.16],
-    ['Stage 3', 1.25],
-  ],
+const STAGE = ['Stock', 'Stage 1', 'Stage 2', 'Stage 3'],
   TYRE = [
     ['Street', 0],
     ['Sport', 0.06],
     ['Slick', 0.12],
   ];
+// Power multiplier for an engine stage. A car can name its own build (tune: [s1, s2, s3]); otherwise
+// turbo engines have the most headroom, atmospheric ones less, electric and hybrid drives the least,
+// and the gain levels off as stock power rises, so a hypercar gains a little and a small six a lot.
+function stageK(c, i) {
+  if (!i) return 1;
+  if (c.tune) return c.tune[i - 1];
+  const e = c.eng,
+    head = e.ev ? 0.12 : e.turbo ? 0.35 : 0.18,
+    level = Math.min(1.8, Math.max(0.45, (600 / (e.kw * 1.341)) ** 0.75));
+  return 1 + head * level * [0.3, 0.65, 1][i - 1];
+}
+// tire grip: a car can name its slick figure (slick: 1.38), with sport tires halfway there
+const tyreG = (c, i) => c.grip + (c.slick ? (c.slick - c.grip) * [0, 0.5, 1][i] : TYRE[i][1]);
 function tuned(c) {
   const m = mod(c.id),
-    k = STAGE[m.eng || 0][1];
+    i = m.eng || 0,
+    k = stageK(c, i);
   return k === 1 && !m.tyre
     ? c
-    : { ...c, grip: c.grip + TYRE[m.tyre || 0][1], eng: { ...c.eng, kw: c.eng.kw * k, tq: c.eng.tq * k } };
+    : {
+        ...c,
+        grip: tyreG(c, m.tyre || 0),
+        eng: { ...c.eng, kw: c.eng.kw * k, tq: c.eng.tq * k, turbo: c.eng.turbo || (c.tuneTurbo && i >= c.tuneTurbo) ? 1 : 0 },
+      };
 }
 function outfit(u, c) {
   const m = mod(c.id),
@@ -3759,13 +3772,13 @@ function renderGarage() {
       picks(
         c.eng.ev ? 'Motors' : 'Engine',
         'eng',
-        STAGE.map((q, i) => [i, `${q[0]}<small>${Math.round(base.eng.kw * q[1] * 1.341)} hp</small>`]),
+        STAGE.map((q, i) => [i, `${q}<small>${Math.round(base.eng.kw * stageK(base, i) * 1.341)} hp</small>`]),
         m.eng || 0,
       ) +
       picks(
         'Tires',
         'tyre',
-        TYRE.map((q, i) => [i, `${q[0]}<small>${(base.grip + q[1]).toFixed(2)} g</small>`]),
+        TYRE.map((q, i) => [i, `${q[0]}<small>${tyreG(base, i).toFixed(2)} g</small>`]),
         m.tyre || 0,
       );
   $('gb').innerHTML = h;

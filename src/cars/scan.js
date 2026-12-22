@@ -193,6 +193,12 @@ export function scanSide(id) {
 }
 const LINING = new THREE.MeshStandardMaterial({ color: 0x121314, roughness: 0.95, side: THREE.BackSide });
 // newer files name each part after the material it wants, so they all share one recipe
+// a lamp modelled as red glass over chrome reflectors: the glass stays see-through and glows with the brakes
+function redGlass(tail) {
+  const m = P({ color: 0x5a0306, roughness: 0.06, transparent: true, opacity: 0.62, depthWrite: false, emissive: 0xff1a0c });
+  m.onBeforeRender = () => (m.emissiveIntensity = (tail.emissiveIntensity || 0) * 0.3);
+  return m;
+}
 function plainBody(c, s, { paint, pane, M, g, tail, lite }) {
   const outer = [],
     lamp = s.body.head?.map,
@@ -208,7 +214,11 @@ function plainBody(c, s, { paint, pane, M, g, tail, lite }) {
       wind: lite ? M.glass : M.wind,
       lens: M.clear,
       amber: P({ color: 0xc25a08, roughness: 0.1, transparent: true, opacity: 0.7, depthWrite: false }),
-      red: s.body.tail ? P({ color: 0x8a0408, roughness: 0.08, transparent: true, opacity: 0.55, depthWrite: false }) : tail,
+      red: c.redGlass
+        ? redGlass(tail)
+        : s.body.tail
+          ? P({ color: 0x8a0408, roughness: 0.08, transparent: true, opacity: 0.55, depthWrite: false })
+          : tail,
       led: S({ color: 0xffffff, emissive: c.ledColor || 0xeaf1ff, emissiveIntensity: 2.2 }),
       head: S({ map: lamp, emissive: 0xf4f7ff, emissiveMap: lamp, emissiveIntensity: c.headGlow || 0.9, roughness: 0.25 }),
       tail,
