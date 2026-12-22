@@ -18,6 +18,10 @@ export const TUNING = {
   blow: 1.8, // seconds of that before it lets go
   cutTime: 0.07, // how long each fuel cut lasts
   prep: 1.12, // the strip is stickier than a road
+  evBog: 0.25, // how quickly an electric car recovers from a weak launch, against 0.9 for an engine: it has no gears to win it back
+  evRoom: 0.02, // how far past the zone its power can be before the tyres let go, as a share of full power
+  evSlide: 0.55, // share of its pull left while they spin
+  evSpin: 1.6, // and how much longer it spins its tyres after one with too much power
   launchHalf: 0.065, // half the width of the launch zone on stock tyres, as a share of redline
   good: 0.85, // the yellow zone starts at this share of redline: a clean shift
   perfect: 0.92, // the green zone: a perfect shift...
@@ -58,15 +62,20 @@ export function shiftZone(s, gear) {
     end = TUNING.over * s.redline;
   return [Math.max(Math.min(r, end - rate * TUNING.minGreen), (TUNING.good + 0.02) * s.redline), end];
 }
-/** Launch zone: the revs that bring first gear up to the edge of grip, and no further. */
+/**
+ * Launch zone: the revs that bring first gear up to the edge of grip, and no further. An electric car does not rev at the
+ * line. Its needle is the share of power held ready, on the same scale, and the zone is the share its tyres can take.
+ */
 export function launchZone(s) {
   const grip = tyreForce(s, 5);
   let c = 0.64;
-  for (let k = 0.36; k < 0.64; k += 0.005)
-    if (wheelForce(s, k * s.redline, 1) >= grip) {
-      c = k;
-      break;
-    }
+  if (s.ev) c = clamp(grip / wheelForce(s, 0, 1), 0.4, 0.78);
+  else
+    for (let k = 0.36; k < 0.64; k += 0.005)
+      if (wheelForce(s, k * s.redline, 1) >= grip) {
+        c = k;
+        break;
+      }
   // stickier tyres forgive more on both sides
   const half = TUNING.launchHalf * (s.launchRoom || 1);
   return [(c - half) * s.redline, (c + half) * s.redline];
@@ -115,12 +124,17 @@ export class DragCar {
     this.clutch = clamp(r, this.s.idle, b);
     let q = 'perfect';
     if (r > b) {
-      const past = (r - b) / red - TRACTION.launchRoom[this.s.drive];
+      const past = (r - b) / red - (this.s.ev ? TUNING.evRoom : TRACTION.launchRoom[this.s.drive]);
       q = past > 0 ? 'spin' : 'good';
       if (past > 0) this.spinT = (TUNING.spin + past * 1.6) * TRACTION.spinTime[this.s.drive];
     } else if (r < a) {
       q = 'bog';
       this.bog = clamp((a - r) / (a - this.s.idle), 0.15, 1);
+    }
+    if (this.s.ev) {
+      // the needle showed power, not revs: the motor starts from a standstill
+      this.rpm = this.clutch = 0;
+      this.spinT *= TUNING.evSpin;
     }
     this.log.launch = q;
     this.events.push({ type: 'launch', q });
@@ -178,6 +192,13 @@ export class DragCar {
       this.spinT = TUNING.spin * TRACTION.spinTime[this.s.drive];
     return true;
   }
+  /**
+   * The gas once the car is away: flat out. Out of gears, it eases off just short of the limiter, since there is nothing
+   * left that could save the engine.
+   */
+  get foot() {
+    return this.gear >= this.s.gears.length && this.rpm >= this.s.redline * (TUNING.hot - 0.005) ? 0 : 1;
+  }
   /** One fixed step. */
   step(dt, throttle) {
     const s = this.s,
@@ -217,7 +238,7 @@ export class DragCar {
       power = th > 0 && !shifting && this.cutT <= 0 && !this.blown;
     // revs: with the clutch home they follow the road; before that the clutch, or the spinning tyres, set them
     this.clutch = Math.max(0, this.clutch - s.redline * 0.16 * dt);
-    this.bog = Math.max(0, this.bog - dt * 0.9);
+    this.bog = Math.max(0, this.bog - dt * (s.ev ? TUNING.evBog : 0.9));
     if (this.spinT > 0 && power) this.rpm = Math.min(s.redline * 1.01, this.rpm + s.redline * 0.55 * dt);
     else {
       const held = this.gear === 1 && th > 0 ? this.clutch : 0;
@@ -233,9 +254,15 @@ export class DragCar {
       f = wheelForce(s, this.rpm, this.gear) * th;
       if (this.nosOn) f *= s.nosMul;
       if (this.boostT > 0) f *= 1 + TUNING.boost;
-      f *= 1 - 0.62 * this.bog;
+      const weak = 1 - 0.62 * this.bog;
+      if (!s.ev) f *= weak;
       want = f;
-      f = this.spinT > 0 ? Math.min(f, hold * TUNING.slide) : Math.min(f, hold);
+      f =
+        this.spinT > 0
+          ? Math.min(f * (s.ev ? TUNING.evSlide : 1), hold * (s.ev ? TUNING.evSlide : TUNING.slide))
+          : Math.min(f, hold);
+      // an electric car has torque to spare, so there it comes off what reaches the road
+      if (s.ev) f *= weak;
     }
     this.traction.update(dt, {
       wheelV: (this.rpm / RPM / (s.gears[this.gear - 1] * s.final)) * s.radius,

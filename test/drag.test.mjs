@@ -6,7 +6,7 @@ import { rng } from '../src/engine/util.js';
 import { DRIVETRAIN, driveOf } from '../src/drag/traction.js';
 import { DragCar, STEP, QUARTER, TUNING, wheelForce, tyreForce, torqueAt, roadRpm } from '../src/drag/physics.js';
 import { RaceManager, Driver, PHASE, cleanRun } from '../src/drag/race.js';
-import { newCar, specsOf, PART_KEYS, bestPi, classUp } from '../src/drag/cardata.js';
+import { newCar, specsOf, PART_KEYS, bestPi, classUp, partsFor, partOf } from '../src/drag/cardata.js';
 import { balance, VALUE } from '../src/drag/prices.js';
 import { CLASSES, classOf } from '../src/garage/filter.js';
 import {
@@ -25,7 +25,8 @@ import {
   XP,
   shiftPay,
 } from '../src/drag/lobby.js';
-const pool = CARS.filter((c) => !c.eng.ev),
+const pool = CARS,
+  electric = CARS.filter((c) => c.eng.ev),
   spec = (id) => CARS.find((c) => c.id === id),
   S = (id, o) => specsOf(newCar(id, o), spec(id)),
   mid = ([a, b]) => (a + b) / 2;
@@ -315,8 +316,21 @@ test('wheel slip fades out once the car catches its wheels up', () => {
   const c = run(S('homura'), { rpm: S('homura').redline * 0.95 });
   assert.equal(c.traction.slip, 0);
 });
+test('no car comes with nitrous: it has to be bought', () => {
+  for (const c of pool) {
+    const s = S(c.id),
+      d = run(s, { nos: 2 });
+    assert.equal(s.nosTime, 0);
+    assert.ok(d.et && !d.log.nos && !d.nosReady && !d.nitrous(), c.id);
+    // and the first kit is worth having
+    assert.ok(cleanRun(S(c.id, { parts: { nos: 1 } })).et < cleanRun(s).et, c.id);
+  }
+  const g = DragGarage.fresh(['kazan', 'brisa']);
+  assert.ok(g.cars.every((c) => c.parts.nos === 0));
+  assert.ok(g.fitCost(g.car, 'nos', 1) > 0);
+});
 test('nitrous stays locked in first gear for the first half second', () => {
-  const c = new DragCar(S('homura'));
+  const c = new DragCar(S('homura', { parts: { nos: 1 } }));
   c.rpm = mid(c.zone);
   c.launch();
   assert.equal(c.nitrous(), false);
@@ -473,6 +487,65 @@ test('the time shown before buying is a clean run, and a full build always beats
       b = cleanRun(S(c.id, { parts: Object.fromEntries(PART_KEYS.map((k) => [k, k === 'works' ? 0 : 3])) }));
     assert.ok(a.et > 7 && a.et < 17 && a.et <= run(S(c.id)).et + 0.02, `${c.id} ${a.et}`);
     assert.ok(b.et < a.et && b.trap > a.trap, `${c.id} ${a.et} ${b.et}`);
+  }
+});
+test('after the launch the car drives itself forward: only gears and nitrous are left to the player', () => {
+  const go = (id, gas, shift = true, o = {}) => {
+    const d = new Driver(0.5, rng(3));
+    d.react = 0.3;
+    const m = new RaceManager(S(id, o), S(id), d, rng(4));
+    toGreen(m);
+    m.me.car.rpm = mid(m.me.car.zone);
+    m.launchDown();
+    m.gas = gas;
+    while (!m.me.car.et && !m.over && m.clock < 60) {
+      const c = m.me.car;
+      if (shift && c.gear < c.s.gears.length && c.shiftT <= 0 && c.rpm >= mid(c.shifts[c.gear - 1])) m.shift(1);
+      m.tick(STEP);
+    }
+    return m.me.car;
+  };
+  for (const c of pool) {
+    // the gas button makes no difference once the car is away
+    assert.ok(go(c.id, 0).et > 0, c.id);
+    assert.equal(go(c.id, 0).et, go(c.id, 1).et);
+    // geared so short that it runs out of gears, the engine still survives to the line
+    assert.ok(!go(c.id, 0, true, { gearing: { final: 1.25, first: 1.25 } }).blown, c.id);
+  }
+  // but forgetting to shift still costs an engine
+  assert.ok(go('homura', 0, false).blown);
+});
+test('electric cars race on one gear, and the launch decides the run', () => {
+  assert.ok(electric.length >= 3);
+  for (const c of electric) {
+    const s = S(c.id),
+      d = new DragCar(s),
+      [a, b] = d.zone,
+      best = run(s),
+      weak = run(s, { rpm: a * 0.5 }),
+      wild = run(s, { rpm: s.redline * 0.95 });
+    assert.ok(s.ev && s.gears.length === 1 && s.idle === 0);
+    assert.deepEqual(
+      [best, weak, wild].map((q) => q.log.launch),
+      ['perfect', 'bog', 'spin'],
+      c.id,
+    );
+    assert.ok(weak.et > best.et + 0.15 && wild.et > best.et + 0.15, `${c.id} ${best.et} ${weak.et} ${wild.et}`);
+    assert.ok(b < s.redline * 0.95 && !best.blown);
+    // no gearbox to buy, and nothing named after an engine
+    assert.ok(!partsFor(c).includes('transmission'));
+    for (const k of partsFor(c))
+      assert.doesNotMatch(
+        JSON.stringify([partOf(c, k).name, partOf(c, k).levels.map((l) => l.name)]),
+        /nitrous|exhaust|turbo|engine/i,
+      );
+    // a rival at the wheel of one gets to the end, and uses the boost it has
+    const m = new RaceManager(S(c.id), S(c.id, { parts: { nos: 1 } }), new Driver(0.8, rng(6)), rng(4));
+    m.driver.react = 0.2;
+    toGreen(m);
+    m.launchDown();
+    until(m, () => m.rival.car.et || m.over);
+    assert.ok(m.rival.car.et > 0 && !m.rival.car.blown && m.rival.car.nosLeft < S(c.id, { parts: { nos: 1 } }).nosTime, c.id);
   }
 });
 test('better tires widen the perfect launch and grip harder, on every car', () => {

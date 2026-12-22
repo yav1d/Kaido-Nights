@@ -1,15 +1,16 @@
 import { CLASSES, SORTS, STEP, brackets, choose, classOf, rowsInView } from './filter.js';
 /* The full-screen All Cars grid. However long the list, only the tiles in view exist: a tile that scrolls off one
    edge is filled in again at the other, and is written to only when it is given a different car.                 */
-const COLS = 6,
-  TW = 284,
-  TH = 212,
+// on a phone these two follow the width of its screen
+let COLS = 6,
+  TW = 284;
+const TH = 212,
   GAP = 14,
   ROW = TH + GAP;
 const CLS = Object.fromEntries(CLASSES.map((c) => [c[0], c[2]]));
 
 /** @param thumb (item) => image address, or '' when there is no picture */
-export function createGrid(el, { thumb, cats }) {
+export function createGrid(el, { thumb, cats, phone }) {
   const $ = (q) => el.querySelector(q),
     list = $('.glist'),
     pad = $('.gpad'),
@@ -47,11 +48,23 @@ export function createGrid(el, { thumb, cats }) {
     if (F.cat && !items.some((q) => q.cat === F.cat)) F.cat = '';
     if (!choose(items, F).length) Object.assign(F, { text: '', cls: [], bracket: null, cat: '' });
     text.value = F.text;
+    if (phone) {
+      const w = pad.clientWidth + GAP,
+        n = Math.max(2, Math.floor(w / 264)),
+        tw = Math.floor(w / n) - GAP;
+      if (n !== COLS || tw !== TW) {
+        COLS = n;
+        TW = tw;
+        tiles = [];
+        pad.textContent = '';
+      }
+    }
     makeTiles();
     apply();
     const at = shown.findIndex((q) => q.key === now);
     if (at >= 0) reach(at, true);
-    text.focus({ preventScroll: true });
+    // on a phone this would bring up the keyboard
+    if (!phone) text.focus({ preventScroll: true });
   };
   grid.hide = () => {
     grid.open = false;
@@ -102,6 +115,7 @@ export function createGrid(el, { thumb, cats }) {
     for (let i = 0; i < rows * COLS; i++) {
       const b = document.createElement('button');
       b.className = 'gt';
+      if (phone) b.style.width = TW + 'px';
       b.innerHTML = '<img alt="" decoding="async"><em></em><b></b><span></span><strong></strong>';
       const [img, cls, name, sub, pi] = b.children;
       pad.append(b);

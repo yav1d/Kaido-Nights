@@ -102,6 +102,16 @@ export function sdPoly(poly, x, y) {
   }
   return s * Math.sqrt(d);
 }
+// a blurred rectangle. Drawn as the shadow of one far off the canvas, because Safari has no canvas filters
+export function softRect(g, blur, color, x, y, w, h) {
+  g.save();
+  g.shadowBlur = blur * 2;
+  g.shadowColor = color;
+  g.shadowOffsetX = 4096;
+  g.fillStyle = '#000';
+  g.fillRect(x - 4096, y, w, h);
+  g.restore();
+}
 export function canvas(w, h, fn) {
   const c = document.createElement('canvas');
   c.width = w;

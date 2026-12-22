@@ -59,10 +59,11 @@ export const PARTS = {
   },
   nos: {
     name: 'Nitrous',
-    about: 'One shot of extra torque per race',
+    about: 'Not fitted as standard. One shot of extra torque per race',
     levels: [
-      { name: 'Stock', time: 2.5, mul: 1.25 },
-      { name: 'Big jets', price: 1200, time: 2.5, mul: 1.32 },
+      // no car comes with it: the first kit is what puts a bottle in the car
+      { name: 'None', time: 0, mul: 1 },
+      { name: 'Nitrous kit', price: 2000, time: 2.5, mul: 1.32 },
       { name: 'Twin nozzle', price: 3800, time: 2.8, mul: 1.38 },
       { name: 'Direct port', price: 8600, time: 3.2, mul: 1.45 },
     ],
@@ -79,6 +80,24 @@ export const PARTS = {
     ],
   },
 };
+/* The same parts as an electric car knows them: what they do and cost is the same, only the hardware has other names. It
+   has no gears to change, so there is no transmission to buy, and its shot of extra torque comes out of the battery. */
+const ELECTRIC = {
+  engine: { name: 'Motors', levels: ['Stock', 'Cooled windings', 'Race rotors', 'Race motors'] },
+  induction: { name: 'Battery and inverter', levels: ['Stock', 'Sport inverter', 'High-output pack', 'Race pack'] },
+  nos: {
+    name: 'Power boost',
+    about: 'Not fitted as standard. One shot of extra torque per race',
+    levels: ['None', 'Boost module', 'Twin module', 'Full discharge'],
+  },
+  works: { about: 'New motors and a new chassis, for cars that run out of upgrades' },
+};
+/** A part as it is called on this car: { name, about, levels }. */
+export function partOf(c, k) {
+  const p = PARTS[k],
+    e = c.eng.ev && ELECTRIC[k];
+  return e ? { ...p, ...e, levels: p.levels.map((l, i) => ({ ...l, name: e.levels?.[i] || l.name })) } : p;
+}
 export const PART_KEYS = Object.keys(PARTS),
   TOP_CLASS = CLASSES.at(-1)[1],
   GEARING = { final: [0.8, 1.25], first: [0.8, 1.25] };
@@ -112,16 +131,19 @@ export function specsOf(car, c) {
   k *= wk.power || 1;
   const turbo = e.turbo || car.parts.induction > 1 ? 1 : 0,
     kw = e.kw * k,
-    tq = e.tq * k;
+    // `base` is the share of its revs at which an electric motor reaches full power, which gives the torque it must have
+    tq = Math.max(e.tq, e.ev ? (e.kw * 9549) / (e.base * e.red) : 0) * k;
   // Pulls along its torque curve until it reaches full power, holds that, then tails off toward the redline
   const curve = [];
+  // An electric motor gives all its torque from standstill, until that is all the power there is
   for (let r = 0.1; r <= 1.021; r += 0.04) {
     const rpm = r * e.red,
       cap = (kw * 1000) / (rpm / 9.5493);
-    curve.push([rpm, Math.min(tq * curveShape(r, turbo), cap) * (1 - 0.12 * clamp((r - 0.86) / 0.16))]);
+    curve.push([rpm, Math.min(e.ev ? tq : tq * curveShape(r, turbo), cap) * (1 - 0.12 * clamp((r - 0.86) / 0.16))]);
   }
   const s = {
     model: c.id,
+    ev: !!e.ev,
     mass: Math.round(c.mass * level(car, 'weight').mass * wk.mass),
     kw,
     hp: Math.round(kw * 1.341),
@@ -133,13 +155,13 @@ export function specsOf(car, c) {
     drag: c.cd || 0.36,
     radius: c.wheelR,
     redline: e.red,
-    idle: e.idle || 900,
+    idle: e.ev ? 0 : e.idle || 900,
     curve,
     // the first-gear slider fades out through the box, so the gears stay evenly spaced
     gears: e.gears.map((g, i) => g * lerp(car.gearing.first, 1, n > 1 ? i / (n - 1) : 0)),
     final: e.fd * car.gearing.final,
     eff: tr.eff,
-    shiftTime: tr.shift,
+    shiftTime: e.ev ? 0 : tr.shift, // nothing to change, and the rating counts that as the advantage it is
     nosTime: level(car, 'nos').time,
     nosMul: level(car, 'nos').mul,
   };
@@ -151,7 +173,7 @@ export function specsOf(car, c) {
    little extra for bare power to weight so a part always counts even on a car that is short of grip. The scale is
    logarithmic, so ten points are worth the same share of a run at 1200 as at 2000.
    Gearing is left out on purpose: a good set-up is an edge that costs no rating.                                  */
-export const RATING = { scale: 1500, zero: 33, a: 0.15, b: 0.969, pw: 0.015, shift: 0.095, nos: 0.02 };
+export const RATING = { scale: 1500, zero: 33.415, a: 0.15, b: 0.969, pw: 0.015, shift: 0.095, nos: 0.02 };
 // Peak power flatters an engine that only makes it for a moment, so count the average over the revs a race uses
 const usedPower = (s) => {
   // an electric car has a single gear and sweeps through most of its range in it
@@ -190,11 +212,12 @@ export const rate = (s) => {
 
 const full = (keys) => Object.fromEntries(keys.map((k) => [k, 3])),
   usable = new Map();
-/** The parts a model can take: the works build is there only for cars that need it to reach the top class. */
+/** The parts a model can take: the works build is there only for cars that need it to get properly into the top class. */
 export function partsFor(c) {
   if (!usable.has(c.id)) {
-    const plain = PART_KEYS.filter((k) => k !== 'works');
-    usable.set(c.id, specsOf(newCar(c.id, { parts: full(plain) }), c).pi < TOP_CLASS ? PART_KEYS : plain);
+    const can = PART_KEYS.filter((k) => !(c.eng.ev && k === 'transmission')),
+      plain = can.filter((k) => k !== 'works');
+    usable.set(c.id, specsOf(newCar(c.id, { parts: full(plain) }), c).pi < TOP_CLASS + 19 ? can : plain);
   }
   return usable.get(c.id);
 }

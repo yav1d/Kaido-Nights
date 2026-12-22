@@ -1,7 +1,8 @@
 # Kaido Nights
 
 3D highway racing game. [Play it in your browser](https://yav1d.github.io/Kaido-Nights/), or download
-`kaido-nights.html` and open it in Chrome or Edge.
+`kaido-nights.html` and open it in Chrome or Edge. On an iPhone, open
+[the iPhone version](https://yav1d.github.io/Kaido-Nights/iphone.html) in Safari.
 
 ## Where things are
 
@@ -31,11 +32,12 @@
 | Drag mode: lights, false starts, rivals, results (no graphics) | `src/drag/race.js` |
 | Drag mode: parts, ratings | `src/drag/cardata.js` |
 | Drag mode: driven wheels, wheelspin, grip threshold | `src/drag/traction.js` |
-| Drag mode: chase camera | `src/drag/camera.js` |
+| Drag mode: camera beside the car | `src/drag/camera.js` |
 | Drag mode: body pitch, smoke, flames, blurred rims | `src/drag/juice.js` |
 | Drag mode: what the cars cost | `src/drag/prices.js` |
 | Drag mode: brackets, stakes, XP, pink slips | `src/drag/lobby.js` |
 | Drag mode: screens and gauges | `src/drag/mode.js` |
+| iPhone version: touch buttons, layout | `src/phone/pad.js`, `src/phone/phone.css` |
 | Tests (`npm test`) | `test/` |
 | Web start page | `index.html` |
 
@@ -53,13 +55,20 @@ In the menu: left and right change car, V opens All Cars, and the gear button ho
 In a drag race: W gas, Space launch, E or Right Shift gear up, Q or Ctrl gear down, N or Left Shift nitrous, C side or chase
 camera, Esc pause. The same controls are buttons on the screen.
 
+## On an iPhone
+
+`iphone.html` is the same game with buttons on the screen, held sideways. The gas is automatic: tap the arrows to change
+lane, and use Brake, Nitrous and the horn. Drag the road to look around. Settings can switch the gas to a pedal and the
+gearbox to manual, which adds + and − buttons. For full screen, tap Share, then Add to Home Screen. It needs iOS 16.4.
+
 ## Rebuild after a change
 
-Needs Node.js. Run `npm install` once, then `npm run build`. It writes two versions:
+Needs Node.js. Run `npm install` once, then `npm run build`. It writes three versions:
 
 - `kaido-nights.html`: one file with every car body inside (about 36 MB). Works offline.
 - `dist/index.html` plus `dist/scans/`, `dist/thumbs/` and `dist/shots/`: a small page that fetches each car body only when it
   is needed, behind a loading screen with a preview of the road. Serve the whole `dist` folder.
+- `iphone.html`: the iPhone version. It reads the car bodies and pictures from `src/`, so keep it beside that folder.
 
 ## 3D models
 

@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
-const files = ['drag', 'garage', 'showroom', 'camera'].map((f) => f + '.test.mjs'),
+const files = ['drag', 'garage', 'showroom', 'camera', 'pad'].map((f) => f + '.test.mjs'),
   out = path.join(os.tmpdir(), 'kaido-tests');
 await build({
   entryPoints: files.map((f) => 'test/' + f),

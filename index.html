@@ -58,6 +58,37 @@
       .play:hover {
         background: #b81812;
       }
+      .plays {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 18px;
+      }
+      .phone {
+        padding: 18px 32px;
+        background: rgba(20, 13, 13, 0.62);
+        font-size: 28px;
+      }
+      .phone:hover {
+        background: rgba(20, 13, 13, 0.85);
+      }
+      .touch {
+        display: none;
+      }
+      /* on a phone the phone version comes first, and the keys mean nothing */
+      @media (hover: none) and (pointer: coarse) {
+        .phone {
+          order: -1;
+          background: #d81f17;
+        }
+        .pc,
+        main .keys {
+          display: none;
+        }
+        .touch {
+          display: block;
+        }
+      }
       a:focus-visible {
         outline: 3px solid #fff;
         outline-offset: 3px;
@@ -107,10 +138,13 @@
         like your horn.
       </p>
     </header>
-    <a class="play" href="kaido-nights.html">Play</a>
+    <div class="plays">
+      <a class="play pc" href="kaido-nights.html">Play</a>
+      <a class="play phone" href="iphone.html">Play on iPhone</a>
+    </div>
     <main>
-      <h2>Keys</h2>
-      <dl>
+      <h2 class="keys">Keys</h2>
+      <dl class="keys">
         <div>
           <dt>W</dt>
           <dd>Gas</dd>
@@ -160,9 +194,11 @@
           <dd>Pause</dd>
         </div>
       </dl>
+      <p class="note touch">
+        Hold your phone sideways. For full screen, tap Share, then Add to Home Screen, and open the game from there.
+      </p>
       <p class="note">
-        You need a computer with a keyboard, and Chrome or Edge. Ctrl+W closes a browser tab, so use Q to shift down or play in
-        full screen. <a href="https://github.com/yav1d/Kaido-Nights">Source code on GitHub</a>
+        <span class="keys">On a computer, use Chrome or Edge.</span> <span class="keys">Ctrl+W closes a browser tab, so use Q to shift down or play in full screen.</span> <a href="https://github.com/yav1d/Kaido-Nights">Source code on GitHub</a>
       </p>
     </main>
   </body>

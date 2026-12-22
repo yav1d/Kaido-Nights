@@ -3,7 +3,7 @@ import { clamp, damp, lerp, canvas } from '../engine/util.js';
 import { CARS } from '../cars/specs.js';
 import { RaceManager, Driver, PHASE, TREE, cleanRun } from './race.js';
 import { QUARTER, STEP, TUNING, launchZone } from './physics.js';
-import { PARTS, GEARING, newCar, specsOf, partsFor, bestPi, classUp } from './cardata.js';
+import { partOf, GEARING, newCar, specsOf, partsFor, bestPi, classUp } from './cardata.js';
 import { CarJuice, JUICE } from './juice.js';
 import { DragCamera, DRAG_CAMERA } from './camera.js';
 import { TRACTION, DRIVE_NAME, driveOf } from './traction.js';
@@ -33,8 +33,9 @@ export const STRIP = {
 const SAVE = 'kaido-drag-v1',
   STARTERS = ['kazan', 'brisa'],
   $ = (i) => document.getElementById(i),
-  // single-speed electric cars have nothing to shift, so they sit this mode out
-  pool = () => CARS.filter((c) => !c.eng.ev),
+  pool = () => CARS,
+  // an electric car has no shifts to be paid for, so a perfect launch earns it as much as this many of them
+  LAUNCH_PAY = 4,
   model = (id) => CARS.find((c) => c.id === id),
   cash = (n) => '$' + Math.round(n).toLocaleString('en-US'),
   sec = (t) => (t === null || t === undefined ? '–' : t.toFixed(3)),
@@ -62,6 +63,7 @@ export function createDrag(X) {
     stripG = null,
     lamps = [],
     view = null, // the side camera
+    ran = 0, // how far the player's car got in the race just finished
     dress = [], // the CarJuice of each car, yours first
     startBoard = null,
     flashAt = -1e9,
@@ -238,6 +240,9 @@ export function createDrag(X) {
       `<b>Level ${lv.level}</b><i><u style="width:${(lv.into / lv.need) * 100}%"></u></i><span>${lv.into} of ${lv.need} XP</span>`;
     if (tab !== 'parts') plan = {};
     const p = specs(planned());
+    // the race tab has to fit without scrolling, so it goes without the car's figures and sits a little tighter
+    $('lstats').hidden = tab === 'race';
+    $('lobp').classList.toggle('race', tab === 'race');
     $('lstats').innerHTML =
       bar('Power', s.hp + ' hp', Math.sqrt(s.hp / 2800), Math.sqrt(p.hp / 2800)) +
       bar('Weight', s.mass.toLocaleString() + ' kg', 1 - (s.mass - 900) / 1900, 1 - (p.mass - 900) / 1900) +
@@ -268,7 +273,7 @@ export function createDrag(X) {
       f = freeRace(top),
       seg = (k, n, off) => `<button data-dk="${k}" class="${kind === k ? 'on' : ''}" ${off ? 'disabled' : ''}>${n}</button>`;
     return (
-      `<h3>Rating bracket</h3><div class="chips">${[0, 1, 2]
+      `<div class="chips lbrk"><b>Rating bracket</b>${[0, 1, 2]
         .map((i) => own + i * BRACKET)
         .map((t) => `<button data-db="${t}" class="${t === top ? 'on' : ''}">${t - BRACKET + 1} to ${t}</button>`)
         .join('')}<button data-da="refresh">New rivals</button></div>` +
@@ -283,8 +288,7 @@ export function createDrag(X) {
               .map(([n, v]) => `<button data-bv="${v}" class="${v === w.bet ? 'on' : ''}">${n}<small>${cash(v)}</small></button>`)
               .join('')}</div>` +
             `<p class="lsub" id="lbo">${outcome(w.bet)}</p>`) +
-      `</div>${few ? '<p class="lsub">Pink slips open once you own a second car.</p>' : ''}<div class="lriv" id="lrv">${foes(w)}</div>` +
-      '<div class="lrow"><button class="ghost" data-da="test">Test run, no stake</button></div>'
+      `</div>${few ? '<p class="lsub">Pink slips open once you own a second car.</p>' : ''}<div class="lriv" id="lrv">${foes(w)}</div>`
     );
   }
   // smallest, usual, high and the most they can put down, without repeats
@@ -302,7 +306,7 @@ export function createDrag(X) {
         const q = specs(r.car),
           no = kind === 'pinks' && !r.pinks,
           short = kind === 'cash' && r.brings < w.bet;
-        return `<div class="pic">${pic(r.car.model)}<b>${r.name}</b><span>${model(r.car.model).name}, ${q.hp} hp${q.nosTime ? ', nitrous' : ''}</span><span class="up">${
+        return `<div class="pic">${pic(r.car.model)}<b>${r.name}</b><span>${model(r.car.model).name}, ${q.hp} hp${q.nosTime ? (q.ev ? ', power boost' : ', nitrous') : ''}</span><span class="up">${
           kind === 'pinks'
             ? r.pinks
               ? 'Puts the car up'
@@ -333,7 +337,7 @@ export function createDrag(X) {
   function tireNote(c, i) {
     const s = specs({ ...c, parts: { ...c.parts, tires: i } }),
       [a, b] = launchZone(s);
-    return `${s.grip.toFixed(2)} g grip<br>${Math.round((b - a) / 10) * 10} rpm green`;
+    return `${s.grip.toFixed(2)} g grip<br>${s.ev ? Math.round(((b - a) / s.redline) * 100) + '%' : Math.round((b - a) / 10) * 10 + ' rpm'} green`;
   }
   const upgrade = () => {
     const c = garage.car;
@@ -350,27 +354,28 @@ export function createDrag(X) {
     return `<div class="lup"><div>${chip(now, s.pi)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>${chip([u.to, 0, u.color], u.pi)}<p><b>Move up to class ${u.to}</b><span>Fits ${Object.entries(
       u.parts,
     )
-      .map(([k, l]) => PARTS[k].levels[l].name)
+      .map(([k, l]) => partOf(model(s.model), k).levels[l].name)
       .join(
         ', ',
       )}</span></p></div><button class="cta" data-da="classup">Preview</button><small>${u.cost ? cash(u.cost) : 'Free'}${short > 0 ? `, you need ${cash(short)} more` : ''}</small></div>`;
   }
   /** What the chosen parts would do to the car, before any money changes hands. */
   function planCard(c, s, p, own) {
-    const l = Object.entries(plan),
+    const m = model(c.model),
+      l = Object.entries(plan),
       cost = l.reduce((a, [k, i]) => a + garage.fitCost(c, k, i), 0),
       left = garage.cash - cost,
       a = cleanRun(s),
       b = cleanRun(p),
       sec = (v) => v.toFixed(2) + ' s',
-      room = (q) => launchZone(q)[1] - launchZone(q)[0],
+      room = (q) => (launchZone(q)[1] - launchZone(q)[0]) / (q.ev ? q.redline / 100 : 1),
       now = bracketOf(p.pi),
       k = (pi) => CLASSES.find((q) => q[0] === classOf(pi));
     return (
       `<div><h2>Preview</h2><p>Not fitted yet. Pick more parts to see them together.</p><div class="lplan">${l
         .map(
           ([k, i]) =>
-            `<button data-dp="${k}" data-l="${i}" aria-label="Take ${PARTS[k].levels[i].name} off the list"><b>${PARTS[k].name}</b><span>${PARTS[k].levels[i].name}</span><em>×</em></button>`,
+            `<button data-dp="${k}" data-l="${i}" aria-label="Take ${partOf(m, k).levels[i].name} off the list"><b>${partOf(m, k).name}</b><span>${partOf(m, k).levels[i].name}</span><em>×</em></button>`,
         )
         .join('')}</div></div>` +
       `<ul><li class="hd">Against your ${model(c.model).name} now</li>` +
@@ -379,9 +384,9 @@ export function createDrag(X) {
       row('Power', s.hp, p.hp, (v) => Math.round(v) + ' hp') +
       row('Weight', s.mass, p.mass, (v) => Math.round(v).toLocaleString('en-US') + ' kg', true) +
       row('Grip', s.grip, p.grip, (v) => v.toFixed(2) + ' g') +
-      row('Launch zone', room(s), room(p), (v) => Math.round(v / 10) * 10 + ' rpm') +
-      row('Shift time', s.shiftTime, p.shiftTime, sec, true) +
-      row('Nitrous', (s.nosMul - 1) * 100, (p.nosMul - 1) * 100, (v) => Math.round(v) + '%') +
+      row('Launch zone', room(s), room(p), (v) => (s.ev ? Math.round(v) + '%' : Math.round(v / 10) * 10 + ' rpm')) +
+      (s.ev ? '' : row('Shift time', s.shiftTime, p.shiftTime, sec, true)) +
+      row(partOf(m, 'nos').name, (s.nosMul - 1) * 100, (p.nosMul - 1) * 100, (v) => Math.round(v) + '%') +
       row('Quarter mile', a.et, b.et, sec, true) +
       row('Finish speed', a.trap, b.trap, kmh) +
       `</ul>${now !== own ? `<p class="lsub">Your rivals would come from ${now - BRACKET + 1} to ${now}.</p>` : ''}` +
@@ -396,7 +401,7 @@ export function createDrag(X) {
       '<p class="lsub">Click a part to see what it changes. Nothing is bought until you say so.</p>' +
       partsFor(model(c.model))
         .map((k) => {
-          const p = PARTS[k];
+          const p = partOf(model(c.model), k);
           return (
             `<h3>${p.name}<small>${p.about}</small></h3><div class="lparts">` +
             p.levels
@@ -419,14 +424,16 @@ export function createDrag(X) {
       `<label class="lsl"><b>${n}</b><span>${a}</span><input type="range" data-dg="${k}" min="${GEARING[k][0]}" max="${GEARING[k][1]}" step="0.01" value="${c.gearing[k]}"><span>${b}</span><i>${Math.round(c.gearing[k] * 100)}%</i></label>`;
     return (
       slider('final', 'Final drive', 'Top speed', 'Acceleration') +
-      slider('first', 'First gear', 'Longer', 'Shorter') +
+      (s.ev ? '' : slider('first', 'First gear', 'Longer', 'Shorter')) +
       `<ul class="lgears">${s.gears
         .map((g, i) => {
           const v = ((s.redline / 9.5493) * s.radius) / (g * s.final);
           return `<li><b>${i + 1}</b><i><u style="width:${clamp(v / 110) * 100}%"></u></i><span>${kmh(v)}</span></li>`;
         })
         .join('')}</ul>` +
-      '<p class="lsub">Speeds are where each gear hits the redline. A light, low-power car is usually quicker with a shorter final drive. A powerful one is usually quicker with a longer final drive and first gear, because it spins its tires less and shifts less. Change one at a time and compare test runs. Gearing never changes your rating.</p>' +
+      (s.ev
+        ? '<p class="lsub">One gear does it all, so the launch decides the run. A shorter final drive pulls harder off the line but runs out of speed sooner. Compare test runs. Gearing never changes your rating.</p>'
+        : '<p class="lsub">Speeds are where each gear hits the redline. A light, low-power car is usually quicker with a shorter final drive. A powerful one is usually quicker with a longer final drive and first gear, because it spins its tires less and shifts less. Change one at a time and compare test runs. Gearing never changes your rating.</p>') +
       '<div class="lrow"><button class="ghost" data-da="test">Test run, no stake</button><button class="ghost" data-da="regear">Back to standard</button></div>'
     );
   }
@@ -720,11 +727,13 @@ export function createDrag(X) {
     X.world().update(a.s, 99);
     snd.engine(a.spec.eng.cyl);
     X.setUI('drag');
+    $('drag').classList.toggle('ev', mine.me.ev);
+    $('dnosn').textContent = mine.me.ev ? 'Power boost' : 'Nitrous';
     X.fresh();
     $('dfoe').innerHTML = `<b>${foe.name}</b> ${model(foe.car.model).name}, ${mine.rival.pi}`;
     $('dstake').textContent = !wager ? 'Test run' : wager.pink ? 'Pink slips' : wager.free ? 'Free race' : cash(wager.cash);
     $('drag').classList.remove('away', 'off');
-    msg('Hold gas and keep the needle in the green', '', 1);
+    msg(ready(), '', 1);
   }
   function undress() {
     for (const d of dress) d.free();
@@ -761,7 +770,7 @@ export function createDrag(X) {
   };
   function react() {
     for (const e of race.events.splice(0)) {
-      if (e.type === 'staging') msg('Hold gas and keep the needle in the green', '', 1);
+      if (e.type === 'staging') msg(ready(), '', 1);
       if (e.type === 'countdown') msg('', '');
       if (e.type === 'amber') snd.tone(440, 0.16, 0.2, 'triangle');
       if (e.type === 'green') snd.tone(880, 0.45, 0.24, 'triangle');
@@ -780,8 +789,13 @@ export function createDrag(X) {
       if (e.type === 'launch') {
         const rt = race.me.rt;
         msg(
-          { perfect: 'Perfect launch', spin: 'Wheelspin', bog: 'Bogged down', good: 'Good launch' }[e.q] +
-            `<small>Reaction ${rt.toFixed(3)}</small>`,
+          {
+            perfect: 'Perfect launch',
+            spin: 'Wheelspin',
+            bog: mine.me.ev ? 'Too little power' : 'Bogged down',
+            good: 'Good launch',
+          }[e.q] +
+            `<small>Reaction ${rt.toFixed(3)}${mine.me.ev && mine.wager && e.q === 'perfect' ? `, +${cash(LAUNCH_PAY * shiftPay(mine.me.pi))}` : ''}</small>`,
           { perfect: 'good', good: '' }[e.q] ?? 'bad',
         );
         G.shake = 0.35;
@@ -807,16 +821,18 @@ export function createDrag(X) {
       }
       if (e.type === 'down') snd.shift();
       if (e.type === 'refused') msg('Too fast for that gear', 'bad');
-      if (e.type === 'nos') msg('Nitrous', 'blue');
+      if (e.type === 'nos') msg(mine.me.ev ? 'Power boost' : 'Nitrous', 'blue');
       if (e.type === 'limiter') snd.burst(240, 1, 0.12, 0.05, 'lowpass');
       if (e.type === 'blown') {
         snd.crash(0.8);
         G.shake = 1;
-        msg('Engine blown', 'bad', 1);
+        msg(mine.me.ev ? 'Motors burnt out' : 'Engine blown', 'bad', 1);
       }
     }
   }
   // a pop from the pipe and two crackles behind it
+  const ready = () =>
+    mine.me.ev ? 'Hold gas and keep the power in the green. One gear, one chance' : 'Hold gas and keep the needle in the green';
   function backfire() {
     snd.burst(150, 0.8, 0.42, 0.11, 'lowpass');
     for (const t of [45, 95]) setTimeout(() => snd.burst(700 + Math.random() * 900, 1.4, 0.16, 0.05), t);
@@ -840,7 +856,9 @@ export function createDrag(X) {
   D.finish = () => {
     const r = race.result,
       // no more than one for each gear, so rowing up and down through the box earns nothing extra
-      shifts = Math.min(r.me.shifts.perfect, mine.me.gears.length - 1),
+      shifts = mine.me.ev
+        ? r.me.shifts.launch === 'perfect' && LAUNCH_PAY
+        : Math.min(r.me.shifts.perfect, mine.me.gears.length - 1),
       paid = mine.wager
         ? garage.settle(r.won, {
             finished: !!r.me.et,
@@ -853,6 +871,7 @@ export function createDrag(X) {
       best = garage.best[mine.model];
     if (r.me.et && (!best || r.me.et < best)) garage.best[mine.model] = r.me.et;
     save();
+    ran = race.me.car.x;
     race = null;
     undress();
     G.state = 'results';
@@ -894,7 +913,9 @@ export function createDrag(X) {
       $('sxp').innerHTML =
         `<b>Level ${lv.level}</b><i><u style="width:${(lv.into / lv.need) * 100}%"></u></i><span>+${paid.xp} XP</span>` +
         (paid.bonus ? `<em>Level up! ${cash(paid.bonus)} bonus</em>` : '');
-    $('sskill').textContent = paid?.skill ? `${shifts} perfect ${shifts === 1 ? 'shift' : 'shifts'}: +${cash(paid.skill)}` : '';
+    $('sskill').textContent = paid?.skill
+      ? `${mine.me.ev ? 'Perfect launch' : `${shifts} perfect ${shifts === 1 ? 'shift' : 'shifts'}`}: +${cash(paid.skill)}`
+      : '';
     const row = (n, f, low = true) => {
       const a = f(r.me),
         b = f(r.rival),
@@ -1007,7 +1028,8 @@ export function createDrag(X) {
       b = G.cars[1];
     view.step(dt, cam, {
       a,
-      c: race ? race.me.car : IDLE,
+      // once the race is settled, the shot stays as it was at that moment
+      c: race ? race.me.car : { ...IDLE, x: ran },
       b,
       length: QUARTER,
       shake: G.shake,
@@ -1187,8 +1209,11 @@ export function createDrag(X) {
       x = W / 2,
       y = 330,
       r = 272,
-      mx = Math.ceil(s.redline / 1000 + 0.6),
-      A = (v) => Math.PI * (0.9 + 1.2 * clamp(v / (mx * 1000), 0, 1)),
+      // an electric car's dial runs from 0 to 100 percent of its power, drawn as if that were 10,000 revs
+      u = s.ev ? 10000 / s.redline : 1,
+      mx = s.ev ? 10.4 : Math.ceil(s.redline / 1000 + 0.6),
+      top = (mx * 1000) / u,
+      A = (v) => Math.PI * (0.9 + 1.2 * clamp(v / top, 0, 1)),
       over = s.redline * TUNING.over,
       last = c.gear >= s.gears.length,
       green = c.launched ? c.shifts[c.gear - 1] : c.zone,
@@ -1233,16 +1258,16 @@ export function createDrag(X) {
       g.fill();
       g.globalAlpha = 1;
     }
-    arc(0, mx * 1000, 26, 'rgba(255,255,255,.14)');
+    arc(0, top, 26, 'rgba(255,255,255,.14)');
     if (amber && !last) arc(amber[0], amber[1], now === 'amber' ? 40 : 28, now === 'amber' ? '#ffc44d' : '#d99210');
-    arc(over, mx * 1000, now === 'red' ? 40 : 28, now === 'red' ? ZONE.red : '#c4211a');
+    arc(over, top, now === 'red' ? 40 : 28, now === 'red' ? ZONE.red : '#c4211a');
     if (!c.launched || !last) arc(green[0], green[1], now === 'green' ? 50 : 38, now === 'green' ? ZONE.green : '#1fc45a');
     // engine heat, once it has been held in the red
-    if (c.stress > 0.05) arc(0, mx * 1000 * clamp(c.stress / TUNING.blow), 7, ZONE.red, r - 98);
+    if (c.stress > 0.05) arc(0, top * clamp(c.stress / TUNING.blow), 7, ZONE.red, r - 98);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    for (let i = 0; i <= mx * 2; i++) {
-      const a = A(i * 500),
+    for (let i = 0; i <= Math.floor(mx) * 2; i++) {
+      const a = A((i * 500) / u),
         big = i % 2 === 0,
         c0 = Math.cos(a),
         s0 = Math.sin(a);
@@ -1250,12 +1275,12 @@ export function createDrag(X) {
       g.moveTo(x + c0 * (r - 18), y + s0 * (r - 18));
       g.lineTo(x + c0 * (r - (big ? 40 : 28)), y + s0 * (r - (big ? 40 : 28)));
       g.lineWidth = big ? 5 : 2.5;
-      g.strokeStyle = i * 500 >= over ? '#ff6a5e' : '#f3f1ee';
+      g.strokeStyle = (i * 500) / u >= over ? '#ff6a5e' : '#f3f1ee';
       g.stroke();
       if (big && (mx <= 9 || i % 4 === 0)) {
         g.fillStyle = '#f3f1ee';
         g.font = `600 34px ${FN}`;
-        g.fillText(i / 2, x + c0 * (r - 66), y + s0 * (r - 66));
+        g.fillText(s.ev ? i * 5 : i / 2, x + c0 * (r - 66), y + s0 * (r - 66));
       }
     }
     const a = A(c.rpm),
@@ -1279,7 +1304,7 @@ export function createDrag(X) {
     g.lineCap = 'butt';
     g.fillStyle = lit ? ink : '#fff';
     g.font = `700 150px ${FN}`;
-    g.fillText(c.launched ? c.gear : 'N', x, y - 8);
+    g.fillText(s.ev ? (c.launched ? 'D' : Math.round((c.rpm / s.redline) * 100) + '%') : c.launched ? c.gear : 'N', x, y - 8);
     g.fillStyle = '#fff';
     g.font = `700 62px ${FN}`;
     g.fillText(kmh(c.launched ? c.v : 0).split(' ')[0], x, y + 108);

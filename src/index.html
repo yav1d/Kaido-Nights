@@ -1977,6 +1977,58 @@
         grid-template-columns: 1fr 1fr;
         gap: 4px 34px;
       }
+      #lstats[hidden] {
+        display: none;
+      }
+      #lobp.race {
+        gap: 12px;
+      }
+      .race .lbrk {
+        align-items: center;
+      }
+      .race .lbrk b {
+        margin-right: 6px;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .race .lriv span,
+      .race .lriv b {
+        line-height: 1.15;
+      }
+      .race .lriv .pic img {
+        height: 60px;
+      }
+      .race #lfoot .ghost {
+        height: 52px;
+      }
+      .race .lbet {
+        gap: 10px 24px;
+        margin: 12px 0;
+        padding: 14px 18px;
+      }
+      .race .lriv > div {
+        padding: 7px 14px;
+        margin-bottom: 6px;
+      }
+      .race .lnote {
+        padding: 8px 14px;
+        margin-bottom: 10px;
+      }
+      .race #lb > .lsub {
+        margin-bottom: 10px;
+      }
+      .race #lb {
+        padding-bottom: 0;
+      }
+      .race .lriv > div:last-child {
+        margin-bottom: 0;
+      }
+      #lobp #lfoot {
+        margin: 0;
+      }
+      #lobp:not(.race) [data-da='test'] {
+        display: none;
+      }
       #lstats li {
         display: grid;
         grid-template-columns: 90px 1fr 92px;
@@ -2462,6 +2514,10 @@
         overflow: hidden;
         background: rgba(0, 0, 0, 0.45);
       }
+      /* nothing to shift */
+      .ev .dpad.r {
+        display: none;
+      }
       .dpad #dnos u {
         display: block;
         height: 100%;
@@ -2911,7 +2967,9 @@
           <ul id="lstats"></ul>
           <div id="ltabs"></div>
           <div id="lb"></div>
-          <button class="ghost" data-da="menu">Main menu</button>
+          <div class="lrow" id="lfoot">
+            <button class="ghost" data-da="test">Test run, no stake</button><button class="ghost" data-da="menu">Main menu</button>
+          </div>
         </div>
         <div id="lbuy" class="glass" hidden></div>
       </section>
@@ -2951,7 +3009,7 @@
         <div class="dpad l">
           <button id="dgas">Gas<kbd>W</kbd></button><button id="dgo">Launch<kbd>Space</kbd></button
           ><button id="dnos">
-            Nitrous<kbd>N or Left Shift</kbd><i><u id="dnosl"></u></i>
+            <span id="dnosn">Nitrous</span><kbd>N or Left Shift</kbd><i><u id="dnosl"></u></i>
           </button>
         </div>
         <div class="dpad r">

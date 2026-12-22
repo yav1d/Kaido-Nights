@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { clamp, lerp, smooth, damp, rng, canvas } from './engine/util.js';
+import { clamp, lerp, smooth, damp, rng, canvas, softRect } from './engine/util.js';
 import { Track } from './world/track.js';
 import { CARS, CATS, TRAFFIC } from './cars/specs.js';
 import { needScans, freeScan, scanReady } from './cars/scan.js';
@@ -34,9 +34,12 @@ import { CarLoader } from './garage/loader.js';
 import { createGrid } from './garage/grid.js';
 import { CLASSES, classOf } from './garage/filter.js';
 import { SHOWROOM, Drift, revAt } from './menu/showroom.js';
+import { createPad, settle } from './phone/pad.js';
 import SHOTS from 'shots'; // { track: picture }, the same way from src/world/shots
 import RIM_PICS from 'rims'; // { wheel design: picture }, from src/garage/rims
 import THUMBS from 'thumbs'; // { id: picture }, put together by build.mjs from src/garage/thumbs
+// the phone page (iphone.html) is this same game with touch controls and a wider, larger display
+const PHONE = document.documentElement.classList.contains('phone');
 const $ = (i) => document.getElementById(i),
   V3 = THREE.Vector3,
   TAU = Math.PI * 2;
@@ -52,7 +55,8 @@ const set = Object.assign(
     cam: 0,
     mph: true,
     manual: false,
-    quality: 'high',
+    quality: PHONE ? 'medium' : 'high',
+    gas: 'auto',
     vol: 0.7,
     traffic: 'normal',
     sling: 'space',
@@ -105,27 +109,50 @@ const mirTex = mrt.texture,
   snd = new Sound();
 let dyn = 1,
   ema = 16,
-  dynT = 0;
+  dynT = 0,
+  asp = 16 / 9; // shape of the picture
+const PH = 600; // height of the phone's stage, whose width follows the screen
 function resize() {
-  const w = innerWidth,
-    h = innerHeight,
-    k = Math.min(w / 1920, h / 1080);
-  const W = 1920 * k,
-    H = 1080 * k,
+  // held upright, a phone shows a note to turn it: keep the sideways size behind that
+  const w = PHONE ? Math.max(innerWidth, innerHeight) : innerWidth,
+    h = PHONE ? Math.min(innerWidth, innerHeight) : innerHeight,
+    k = PHONE ? h / PH : Math.min(w / 1920, h / 1080);
+  const W = PHONE ? w : 1920 * k,
+    H = PHONE ? h : 1080 * k,
     s = $('stage').style;
+  if (PHONE) {
+    asp = w / h;
+    s.width = w / k + 'px';
+    s.height = PH + 'px';
+    s.setProperty('--k', k);
+  }
   s.transform = `translate(${(w - W) / 2}px,${(h - H) / 2}px) scale(${k})`;
   Object.assign(cv.style, { width: W + 'px', height: H + 'px', left: (w - W) / 2 + 'px', top: (h - H) / 2 + 'px' });
   const q = Q[set.quality],
-    d = Math.min(window.devicePixelRatio || 1, set.quality === 'ultra' ? 2 : 1.25);
+    d = Math.min(window.devicePixelRatio || 1, PHONE || set.quality === 'ultra' ? 2 : 1.25);
   const rh = Math.round((clamp(H * d, 360, set.quality === 'ultra' ? 1440 : 1080) * Math.max(0.7, q.k * dyn)) / 2) * 2,
-    rw = Math.round((rh * 16) / 9 / 2) * 2;
+    rw = Math.round((rh * asp) / 2) * 2,
+    same = post.w === rw && post.h === rh;
   R.setSize(rw, rh, false);
   post.size(rw, rh, q.aa);
+  post.U.asp.value = cam.aspect = asp;
+  cam.updateProjectionMatrix();
+  if (!same) still();
   if (sun.shadow.mapSize.x !== q.sh) {
     sun.shadow.mapSize.set(q.sh, q.sh);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
   }
+}
+
+// a new size wipes the canvas, and nothing is drawn while paused: draw the waiting picture once more
+function still() {
+  const s = G?.state;
+  if (s !== 'pause' && s !== 'results') return;
+  if (s === 'pause') G.state = G.prev;
+  render(1 / 60);
+  G.state = s;
+  quiet();
 }
 
 /* ================= lights ================= */
@@ -215,15 +242,9 @@ const blobT = new THREE.CanvasTexture(
     g.fillStyle = '#000';
     g.fillRect(0, 0, 128, 256);
     // soft spill around the car, a dark core under the floor, and a tight patch under each tyre
-    g.filter = 'blur(13px)';
-    g.fillStyle = '#b4b4b4';
-    g.fillRect(25, 29, 78, 198);
-    g.filter = 'blur(6px)';
-    g.fillStyle = 'rgba(255,255,255,.75)';
-    g.fillRect(31, 38, 66, 180);
-    g.filter = 'blur(3px)';
-    g.fillStyle = '#fff';
-    for (const x of [-37, 37]) for (const y of [-54, 54]) g.fillRect(64 + x - 8, 128 + y - 13, 16, 26);
+    softRect(g, 13, '#b4b4b4', 25, 29, 78, 198);
+    softRect(g, 6, 'rgba(255,255,255,.75)', 31, 38, 66, 180);
+    for (const x of [-37, 37]) for (const y of [-54, 54]) softRect(g, 3, '#fff', 64 + x - 8, 128 + y - 13, 16, 26);
   }),
 );
 const NI = 90,
@@ -1567,6 +1588,7 @@ const G = {
   back: false,
 };
 const key = {};
+let pad; // the buttons on a phone's screen
 function clearCars() {
   for (const a of cache.values()) scene.remove(a.o);
   G.cars = [];
@@ -2161,7 +2183,7 @@ function drawSignals() {
 }
 function input() {
   return {
-    th: key.KeyW || key.ArrowUp ? 1 : 0,
+    th: key.KeyW || key.ArrowUp || (PHONE && set.gas === 'auto' && !key.KeyS) ? 1 : 0,
     br: key.KeyS || key.ArrowDown ? 1 : 0,
     nos: (key.Space || key.KeyN) && !G.me.keyUsed && G.nos > 0.01,
   };
@@ -2273,7 +2295,7 @@ function camera(dt) {
     cam.near = 0.05;
     cam.fov = 62;
     cam.updateProjectionMatrix();
-    cam.setViewOffset(1920, 1080, -250, 0, 1920, 1080);
+    cam.setViewOffset(1080 * asp, 1080, -250, 0, 1080 * asp, 1080);
     inside(true);
     return;
   }
@@ -2290,7 +2312,7 @@ function camera(dt) {
     }
     const wide = G.gar || D.open;
     G.md = damp(G.md || 5.9, G.gar === 'wheels' ? 6.2 : G.gar === 'plate' ? 5.4 : wide ? 7.2 : (G.far ?? 5.9), 5, dt);
-    G.mx = damp(G.mx || 0, wide ? -400 : 50, 7, dt);
+    G.mx = damp(G.mx || 0, wide ? (PHONE ? -520 : -400) : 50, 7, dt);
     const c = p.o.position,
       d = G.md,
       a = -track.at(p.s, {}).h + G.orbit,
@@ -2300,12 +2322,13 @@ function camera(dt) {
     cam.fov = 40;
     cam.lookAt(c.x, c.y + 0.62, c.z);
     cam.updateProjectionMatrix();
-    cam.setViewOffset(1920, 1080, G.mx, 55, 1920, 1080);
+    cam.setViewOffset(1080 * asp, 1080, G.mx, 55, 1080 * asp, 1080);
     inside(false);
     return;
   }
   cam.clearViewOffset();
-  if (G.state === 'drag' && D.side) {
+  if (D.active && D.side) {
+    // also behind the results, so the shot does not change once the car is across
     inside(false);
     D.camera(dt);
     return;
@@ -2901,8 +2924,10 @@ function slipMeter(p) {
         ? set.sling === 'auto'
           ? 'Pull out'
           : f >= 1
-            ? 'Full charge, press Space'
-            : 'Press Space'
+            ? `Full charge, ${PHONE ? 'tap Nitrous' : 'press Space'}`
+            : PHONE
+              ? 'Tap Nitrous'
+              : 'Press Space'
         : 'Slipstream',
   );
   blades.forEach((b, i) => {
@@ -3431,7 +3456,7 @@ function render(dt) {
   sparks.instanceMatrix.needsUpdate = true;
   const play = G.state !== 'menu',
     cab = play ? set.cam === 2 : G.gar === 'cabin' && !!p.u.interior,
-    mir = (play && Q[set.quality].mir && set.cam >= 2 && !key.KeyR && (set.hud || set.cam === 2)) || (!play && cab);
+    mir = (play && Q[set.quality].mir && (set.cam === 2 || (set.cam === 3 && !PHONE)) && !key.KeyR && (set.hud || set.cam === 2)) || (!play && cab);
   if (mir && fr % Q[set.quality].mir === 0) {
     track.pos(p.s + 0.5, p.lat, 1.3, mcam.position);
     track.pos(p.s - 60, p.lat, 0.3, tv);
@@ -3579,6 +3604,7 @@ function loop(t) {
 function setUI(s) {
   for (const i of ['menu', 'hud', 'pause', 'results', 'add', 'cred', 'lobby', 'drag', 'slipres']) $(i).hidden = i !== s;
   document.body.dataset.s = s;
+  pad?.release();
 }
 const popup = () => !$('add').hidden || !$('cred').hidden;
 // everything in the game that somebody else made. Car credits are 'author|model id|licence'
@@ -3995,12 +4021,15 @@ function opts() {
   const o = [
     ['cam', 'Camera', CAMS[set.cam]],
     ['manual', 'Gearbox', set.manual ? 'Manual' : 'Automatic'],
-    ['sling', 'Slingshot', set.sling === 'auto' ? 'Automatic' : 'Space'],
+    ...(PHONE ? [['gas', 'Gas', set.gas === 'auto' ? 'Automatic' : 'Pedal']] : []),
+    ['sling', 'Slingshot', set.sling === 'auto' ? 'Automatic' : PHONE ? 'Nitrous button' : 'Space'],
     ['mph', 'Speed', unit()],
     ['traffic', 'Traffic', set.traffic],
     ['quality', 'Graphics', set.quality],
     ['vol', 'Volume', Math.round(set.vol * 100) + '%'],
   ];
+  document.body.classList.toggle('manual', set.manual);
+  document.body.classList.toggle('autogas', set.gas === 'auto');
   document.querySelectorAll('.opts').forEach(
     (e) =>
       (e.innerHTML = o
@@ -4016,6 +4045,7 @@ function opt(k) {
   if (k === 'cam') set.cam = (set.cam + 1) % 4;
   if (k === 'manual') set.manual = !set.manual;
   if (k === 'sling') set.sling = set.sling === 'auto' ? 'space' : 'auto';
+  if (k === 'gas') set.gas = set.gas === 'auto' ? 'pedal' : 'auto';
   if (k === 'mph') set.mph = !set.mph;
   if (k === 'traffic') {
     const q = Object.keys(VOL);
@@ -4165,7 +4195,8 @@ const loader = new CarLoader({
     if (!document.hidden) blip();
   },
   free: (id) => release(id),
-  order: browse,
+  // a phone has little memory to spare: only the car on show is kept there
+  order: PHONE ? () => [] : browse,
   idle: () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 600 }) : setTimeout(r, 120))),
   onState: (s, id) => {
     const on = s === 'waiting' || s === 'loading';
@@ -4219,6 +4250,7 @@ const shots = {}; // pictures of the player's own models, taken when they are fi
 const grid = createGrid($('all'), {
   thumb: (q) => THUMBS[q.id] || shots[q.id] || '',
   cats: () => ({ ...CATS, own: 'Your own' }),
+  phone: PHONE,
 });
 const allCars = () =>
   roster().map((c) => ({
@@ -4490,6 +4522,7 @@ function busy(fn, ids = [set.car], id = set.track) {
     }
   }, 30);
 }
+const quiet = () => snd.update({ on: false, rpm: 900, red: 8000, load: 0, boost: 0, v: 0, skid: 0, nos: 0 });
 function results() {
   G.state = 'results';
   const p = G.me,
@@ -4521,7 +4554,7 @@ function results() {
     .map((r) => `<li><span>${r[0]}</span><b>${r[1]}</b></li>`)
     .join('');
   setUI('results');
-  snd.update({ on: false, rpm: 900, red: 8000, load: 0, boost: 0, v: 0, skid: 0, nos: 0 });
+  quiet();
 }
 function pause(on) {
   if (on && (G.state === 'race' || G.state === 'count' || G.state === 'drag')) {
@@ -4531,7 +4564,7 @@ function pause(on) {
     G.state = 'pause';
     opts();
     setUI('pause');
-    snd.update({ on: false, rpm: 900, red: 8000, load: 0, boost: 0, v: 0, skid: 0, nos: 0 });
+    quiet();
   } else if (!on && G.state === 'pause') {
     G.state = G.prev;
     post.has = false;
@@ -4579,7 +4612,7 @@ const D = createDrag({
   noTraffic: () => (traffic = []),
   // the picture jumped: forget the last frame so it does not smear
   fresh: () => (post.has = false),
-  quiet: () => snd.update({ on: false, rpm: 900, red: 8000, load: 0, boost: 0, v: 0, skid: 0, nos: 0 }),
+  quiet,
 });
 
 /* ================= imported cars ================= */
@@ -4674,14 +4707,14 @@ async function onFile(f) {
 }
 
 /* ================= input ================= */
-const drag = { on: false };
+const drag = { on: false, id: 0 };
 $('plt').addEventListener('input', (e) => {
   const v = cleanText(e.target.value);
   if (v !== e.target.value) e.target.value = v;
   set.ptext = v.trim();
   redress();
 });
-addEventListener('keydown', (e) => {
+const keydown = (e) => {
   const k = e.code,
     s = G.state;
   if (grid.open) return grid.key(e);
@@ -4761,7 +4794,8 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     go();
   }
-});
+};
+addEventListener('keydown', keydown);
 // Ctrl is a driving key, and Ctrl+W closes a tab: ask first mid-race, and capture the keys in full screen
 addEventListener('beforeunload', (e) => {
   if (G.state === 'race' || G.state === 'count' || G.state === 'drag') {
@@ -4780,33 +4814,43 @@ async function full() {
     toast('Full screen is blocked here. Press F11');
   }
 }
-addEventListener('keyup', (e) => {
+const keyup = (e) => {
   key[e.code] = false;
   if (G.state === 'drag') D.keyup(e.code, late(e));
-});
-addEventListener('blur', () => {
+};
+addEventListener('keyup', keyup);
+const away = () => {
   for (const k in key) key[k] = false;
   D.release();
+  pad?.release();
   pause(true);
-});
+};
+addEventListener('blur', away);
 addEventListener('resize', resize);
 for (const id of ['menu', 'lobby'])
   $(id).addEventListener('pointerdown', (e) => {
     if (e.target.closest('button,a,input,select,#gar,#lobp,#lbuy,.glass')) return;
     drag.on = true;
+    drag.id = e.pointerId;
     G.aim = null;
     drag.x = e.clientX;
     drag.y = e.clientY;
   });
 // on the road, holding a mouse button and dragging looks around; letting go eases the view back
 addEventListener('pointerdown', (e) => {
-  if (G.state === 'menu' || e.target.closest('button,a,input,#pause,#res,#gar')) return;
+  if (G.state === 'menu' || e.target.closest('button,a,input,#pause,#res,#gar,#tp')) return;
   drag.look = true;
+  drag.id = e.pointerId;
   drag.x = e.clientX;
   drag.y = e.clientY;
 });
-addEventListener('pointerup', () => (drag.on = drag.look = false));
+for (const t of ['pointerup', 'pointercancel'])
+  addEventListener(t, (e) => {
+    if (e.pointerId === drag.id) drag.on = drag.look = false;
+  });
 addEventListener('pointermove', (e) => {
+  // with several fingers down, only the one that began the drag turns the view
+  if (e.pointerId !== drag.id) return;
   if (drag.look) {
     G.fy = clamp((G.fy || 0) - (e.clientX - drag.x) * 0.005, -Math.PI, Math.PI);
     G.fp = clamp((G.fp || 0) + (e.clientY - drag.y) * 0.004, -0.5, 0.7);
@@ -4924,6 +4968,32 @@ for (const t of ['dragover', 'drop'])
       onFile(e.dataTransfer.files[0]);
     }
   });
+
+/* ================= phone ================= */
+if (PHONE) {
+  const as = (code) => ({ code, target: document.body, timeStamp: performance.now(), preventDefault() {} });
+  pad = createPad(
+    $('stage'),
+    (k) => keydown(as(k)),
+    (k) => keyup(as(k)),
+  );
+  settle({ resize, sound: () => snd.start(), hide: away });
+  // Safari may take the graphics back while the game is out of sight: start again rather than show a dead picture
+  cv.addEventListener('webglcontextlost', () => {
+    if (!document.hidden) return location.reload();
+    document.addEventListener('visibilitychange', () => location.reload(), { once: true });
+  });
+  $('keys').innerHTML = [
+    ['Arrows', 'Change lane'],
+    ['Nitrous', 'Nitrous and slingshot'],
+    ['Brake', 'Brake'],
+    ['Horn', 'Horn and flash'],
+    ['− and +', 'Gears, with the manual gearbox'],
+    ['Drag the road', 'Look around'],
+  ]
+    .map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`)
+    .join('');
+}
 
 /* ================= boot ================= */
 (async () => {

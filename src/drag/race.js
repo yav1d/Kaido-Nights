@@ -43,7 +43,7 @@ export class Driver {
     this.err = (this.rnd() - 0.6) * 0.15 * (1.05 - this.skill);
   }
   throttle(car) {
-    if (car.launched) return 1;
+    if (car.launched) return car.foot;
     const [a, b] = car.zone;
     return car.rpm < a + (b - a) * this.aim ? 1 : 0;
   }
@@ -57,27 +57,31 @@ export class Driver {
         this.newError();
       }
     }
-    if (car.gear >= this.nosAt && car.shiftT <= 0 && car.nosReady) car.nitrous();
+    // with a single gear there is only the clock to go by
+    if ((s.gears.length < 2 ? car.t >= this.nosAt - 1 : car.gear >= this.nosAt) && car.shiftT <= 0 && car.nosReady) car.nitrous();
   }
 }
 
 /** A run without a mistake: perfect launch, perfect shifts, the bottle in whichever gear suits the car best. */
 export function cleanRun(s) {
-  const go = (nosGear) => {
-    const car = new DragCar(s);
-    car.rpm = (car.zone[0] + car.zone[1]) / 2;
-    car.launch();
-    while (!car.et && car.t < 40) {
-      const z = car.shifts[car.gear - 1];
-      if (car.shiftT <= 0 && car.spinT <= 0) {
-        if (car.gear < s.gears.length && car.rpm >= (z[0] + z[1]) / 2) car.shift(1);
-        else if (car.gear >= nosGear && car.nosReady) car.nitrous();
+  const one = s.gears.length < 2, // a single gear: the bottle goes by the clock
+    go = (nosAt) => {
+      const car = new DragCar(s);
+      car.rpm = (car.zone[0] + car.zone[1]) / 2;
+      car.launch();
+      while (!car.et && car.t < 40) {
+        const z = car.shifts[car.gear - 1];
+        if (car.shiftT <= 0 && car.spinT <= 0) {
+          if (car.gear < s.gears.length && car.rpm >= (z[0] + z[1]) / 2) car.shift(1);
+          else if ((one ? car.t : car.gear) >= nosAt && car.nosReady) car.nitrous();
+        }
+        car.step(STEP, car.foot);
       }
-      car.step(STEP, 1);
-    }
-    return { et: car.et || 40, time60: car.time60, trap: car.trap };
-  };
-  return [2, 3, 4, 5].map(go).reduce((a, b) => (b.et < a.et ? b : a));
+      return { et: car.et || 40, time60: car.time60, trap: car.trap };
+    };
+  // a strong car has to wait for a high gear: any lower and the shot only spins the tires
+  const from = !s.nosTime ? [2] : one ? [0.5, 1, 2, 3, 4] : s.gears.map((g, i) => i + 1).slice(1);
+  return from.map(go).reduce((a, b) => (b.et < a.et ? b : a));
 }
 
 export class RaceManager {
@@ -121,6 +125,10 @@ export class RaceManager {
     this.held = false;
     // letting go before the lights start only takes the car off hold
     if (this.phase === PHASE.COUNTDOWN || this.phase === PHASE.RACING) this.leave(this.me, late + this.left);
+  }
+  /** The gas pedal of the player's car: theirs up to the launch, after which the foot stays down by itself. */
+  foot(car) {
+    return car.launched ? car.foot : this.gas;
   }
   shift(d) {
     if (this.phase === PHASE.RACING && !this.me.car.et) return this.me.car.shift(d);
@@ -209,7 +217,7 @@ export class RaceManager {
     }
     for (const l of [me, rival]) {
       if (l.car.et) l.car.coast(dt);
-      else l.car.step(dt, l === me ? this.gas : driver.throttle(l.car));
+      else l.car.step(dt, l === me ? this.foot(l.car) : driver.throttle(l.car));
       if (l.car.et && !l.done) {
         l.done = l.rt + l.car.et;
         this.events.push({ type: l === me ? 'meDone' : 'rivalDone' });
