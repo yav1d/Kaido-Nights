@@ -148,7 +148,7 @@ export class Sound {
   update(o) {
     if (!this.ac || !this.eng) return;
     const e = this.eng,
-      k = o.on ? 1 : 0,
+      k = +o.on || 0, // a share of full volume, or yes and no
       r = o.rpm / e.base,
       n = o.rpm / o.red;
     for (const s of e.src) this.set(s.playbackRate, r, 0.02);

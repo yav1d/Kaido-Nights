@@ -1,0 +1,513 @@
+// Rules and physics of drag mode, without a browser. Run with: npm test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CARS } from '../src/cars/specs.js';
+import { rng } from '../src/engine/util.js';
+import { DRIVETRAIN, driveOf } from '../src/drag/traction.js';
+import { DragCar, STEP, QUARTER, TUNING, wheelForce, tyreForce, torqueAt, roadRpm } from '../src/drag/physics.js';
+import { RaceManager, Driver, PHASE, cleanRun } from '../src/drag/race.js';
+import { newCar, specsOf, PART_KEYS, bestPi, classUp } from '../src/drag/cardata.js';
+import { balance, VALUE } from '../src/drag/prices.js';
+import { CLASSES, classOf } from '../src/garage/filter.js';
+import {
+  DragGarage,
+  makeLobby,
+  bracketOf,
+  inBracket,
+  BRACKET,
+  MONEY,
+  purseOf,
+  stakes,
+  agreed,
+  offerOf,
+  levelOf,
+  freeRace,
+  XP,
+  shiftPay,
+} from '../src/drag/lobby.js';
+const pool = CARS.filter((c) => !c.eng.ev),
+  spec = (id) => CARS.find((c) => c.id === id),
+  S = (id, o) => specsOf(newCar(id, o), spec(id)),
+  mid = ([a, b]) => (a + b) / 2;
+function run(s, { rpm = mid(new DragCar(s).zone), at = null, nos = 0, limit = 40 } = {}) {
+  const c = new DragCar(s);
+  c.rpm = rpm;
+  c.launch();
+  for (let i = 0; i < limit / STEP && !c.et && !c.blown; i++) {
+    const when = at === null ? mid(c.shifts[c.gear - 1]) : at * s.redline;
+    if (c.gear < s.gears.length && c.shiftT <= 0 && c.rpm >= when) c.shift(1);
+    if (nos && c.gear >= nos) c.nitrous();
+    c.step(STEP, 1);
+  }
+  return c;
+}
+const race = (o = {}) => {
+  const d = new Driver(o.skill ?? 0.8, rng(o.seed ?? 3));
+  d.react = o.react ?? 0.3;
+  return new RaceManager(S(o.me || 'homura'), S(o.rival || 'homura'), d, rng(4));
+};
+const until = (m, f, limit = 60) => {
+  for (let i = 0; i < limit / STEP && !f(m); i++) m.tick(STEP);
+  assert.ok(f(m), 'condition not reached');
+};
+const toGreen = (m) => {
+  m.gas = 1;
+  until(m, () => m.phase === PHASE.RACING);
+};
+
+test('every car runs a believable quarter mile', () => {
+  for (const c of pool) {
+    const q = run(S(c.id));
+    assert.ok(q.et > 7.5 && q.et < 17, `${c.id} ${q.et}`);
+    assert.ok(q.time60 > 1.8 && q.time60 < q.et, `${c.id} 0-60 ${q.time60}`);
+    assert.ok(q.trap <= q.top + 1e-6 && Number.isFinite(q.top));
+  }
+});
+test('wheel force follows torque x gear x final drive x efficiency / radius', () => {
+  const s = S('homura');
+  const t = torqueAt(s.curve, 5000) * s.gears[1] * s.final * s.eff;
+  assert.ok(Math.abs(wheelForce(s, 5000, 2) - t / s.radius) < 1e-9);
+});
+test('each gear runs out of revs: staying in first tops out and then blows the engine', () => {
+  const s = S('homura'),
+    c = new DragCar(s);
+  c.rpm = mid(c.zone);
+  c.launch();
+  let hot = 0;
+  for (let i = 0; i < 20 / STEP && !c.blown; i++) {
+    if (c.rpm > s.redline * TUNING.hot) hot += STEP;
+    c.step(STEP, 1);
+  }
+  assert.ok(c.blown);
+  assert.ok(hot > 1.4 && hot < 2.1, 'hot for ' + hot);
+  assert.ok(roadRpm(s, c.top, 1) < s.redline * 1.03);
+});
+test('perfect shifts beat early ones and late ones', () => {
+  for (const id of ['homura', 'kodiak', 'cometa', 'kazan']) {
+    const s = S(id),
+      best = run(s).et;
+    assert.ok(run(s, { at: 0.68 }).et > best + 0.1, id + ' early');
+    assert.ok(run(s, { at: 0.99 }).et > best + 0.05, id + ' late');
+  }
+});
+test('launching in the zone beats bogging down and spinning the tyres', () => {
+  for (const id of ['homura', 'kodiak', 'raijin', 'warhawk']) {
+    const s = S(id),
+      best = run(s),
+      bog = run(s, { rpm: s.idle }),
+      spin = run(s, { rpm: s.redline * 0.95 });
+    assert.equal(best.log.launch, 'perfect');
+    assert.equal(bog.log.launch, 'bog');
+    assert.equal(spin.log.launch, 'spin');
+    assert.ok(bog.et > best.et + 0.1 && spin.et > best.et + 0.1, `${id} ${best.et} bog ${bog.et} spin ${spin.et}`);
+  }
+});
+test('the tyres never push harder than they can hold, bar the kick of a perfect shift', () => {
+  const s = S('hati'),
+    c = new DragCar(s);
+  c.rpm = mid(c.zone);
+  c.launch();
+  for (let i = 0; i < 2 / STEP; i++) {
+    c.step(STEP, 1);
+    assert.ok(c.acc * s.mass <= tyreForce(s, 9.81) + 1);
+  }
+});
+test('nitrous helps, runs once and runs out', () => {
+  const s = S('homura', { parts: { nos: 3 } }),
+    c = run(s, { nos: 3 });
+  assert.ok(c.et < run(S('homura'), { nos: 3 }).et);
+  assert.ok(c.et < run(s).et - 0.05);
+  assert.equal(c.nosLeft, 0);
+  assert.equal(c.nitrous(), false);
+});
+test('results do not depend on the frame rate', () => {
+  const go = (fps) => {
+    const m = race();
+    m.gas = 1;
+    for (let i = 0; i < fps * 60 && !m.over; i++) {
+      if (m.phase === PHASE.RACING) m.launchDown();
+      m.update(1 / fps);
+    }
+    return m.result.rival.et;
+  };
+  assert.ok(Math.abs(go(30) - go(144)) < 0.02);
+});
+test('phases run in order with three ambers and a green', () => {
+  const m = race(),
+    seen = [];
+  m.gas = 1;
+  until(m, () => {
+    seen.push(...m.events.splice(0).map((e) => e.type));
+    return m.phase === PHASE.RACING;
+  });
+  assert.deepEqual(seen, ['staging', 'countdown', 'amber', 'amber', 'amber', 'green', 'racing']);
+});
+test('pressing launch before green is a foul and gives the rival the race', () => {
+  const m = race();
+  m.gas = 1;
+  until(m, () => m.lights === 2);
+  m.launchDown();
+  assert.equal(m.phase, PHASE.FOUL);
+  assert.equal(m.result.won, false);
+  assert.ok(m.result.me.foul && m.result.me.rt < 0);
+});
+test('letting go of a held launch button before green is a foul too', () => {
+  const m = race();
+  until(m, () => m.phase === PHASE.STAGING);
+  m.launchDown();
+  until(m, () => m.lights === 1);
+  assert.equal(m.over, false);
+  m.launchUp();
+  assert.equal(m.phase, PHASE.FOUL);
+});
+test('a rival can jump the lights and lose', () => {
+  const m = race({ react: -0.1 });
+  m.gas = 1;
+  until(m, () => m.over);
+  assert.equal(m.phase, PHASE.FOUL);
+  assert.ok(m.result.won && m.result.rival.foul);
+});
+test('reaction time, elapsed time and the winner: first across the line, not lowest ET', () => {
+  const m = race({ react: 0.25, skill: 1 });
+  toGreen(m);
+  until(m, () => m.clock >= 1.5);
+  m.launchDown();
+  until(m, () => {
+    const c = m.me.car;
+    if (c.launched && c.gear < 6 && c.rpm >= mid(c.shifts[c.gear - 1])) m.shift(1);
+    return m.over;
+  });
+  const r = m.result;
+  assert.equal(r.reason, PHASE.FINISH);
+  assert.ok(Math.abs(r.me.rt - 1.5) < 0.01 && Math.abs(r.rival.rt - 0.25) < 0.01);
+  assert.ok(r.me.total > r.rival.total && !r.won);
+  for (const l of [r.me, r.rival]) assert.ok(l.time60 && l.trap && l.distance === QUARTER);
+});
+test('blowing the engine loses the race', () => {
+  const m = race();
+  toGreen(m);
+  m.launchDown();
+  until(m, () => m.over);
+  assert.equal(m.phase, PHASE.BLOWN);
+  assert.ok(m.result.me.blown && !m.result.won);
+});
+test('a driver who never leaves still gets a result', () => {
+  const m = race();
+  until(m, () => m.over, 90);
+  assert.equal(m.result.won, false);
+});
+test('every part raises the rating, on every car', () => {
+  for (const c of pool)
+    for (const k of PART_KEYS)
+      for (let l = 1; l < 4; l++) {
+        const a = specsOf(newCar(c.id, { parts: { [k]: l - 1 } }), c).pi,
+          b = specsOf(newCar(c.id, { parts: { [k]: l } }), c).pi;
+        assert.ok(b > a, `${c.id} ${k} ${l}: ${a} -> ${b}`);
+      }
+});
+test('lobbies only hold cars from their own bracket', () => {
+  const r = rng(11);
+  assert.equal(bracketOf(1650), 1650);
+  assert.equal(bracketOf(1651), 1650 + BRACKET);
+  const all = pool.map((c) => S(c.id).pi);
+  for (let top = bracketOf(Math.min(...all)); top <= bracketOf(Math.max(...all)); top += BRACKET) {
+    const l = makeLobby(top, pool, 4, r);
+    assert.ok(l.length >= 1, 'empty lobby at ' + top);
+    for (const q of l) assert.ok(inBracket(specsOf(q.car, spec(q.car.model)).pi, top));
+  }
+});
+test('pink slips move the whole car, both ways, and never the last one', () => {
+  const g = DragGarage.fresh(['kazan', 'brisa']),
+    prize = newCar('homura', { parts: { engine: 2 } });
+  assert.ok(g.stake({ pink: true }, prize));
+  g.settle(true);
+  assert.equal(g.cars.length, 3);
+  assert.equal(g.cars[2], prize);
+  assert.equal(g.cars[2].parts.engine, 2);
+  const mine = g.car;
+  g.stake({ pink: true }, newCar('homura'));
+  g.settle(false);
+  assert.ok(!g.cars.includes(mine));
+  g.stake({ pink: true }, newCar('homura'));
+  g.settle(false);
+  assert.equal(g.cars.length, 1);
+  assert.ok(g.refuse({ pink: true }));
+  assert.equal(g.stake({ pink: true }, newCar('homura')), false);
+});
+test('cash stakes, part prices and saving', () => {
+  const g = DragGarage.fresh(['kazan', 'brisa']);
+  g.stake({ cash: 400 }, null);
+  const back = new DragGarage(JSON.parse(JSON.stringify(g)));
+  const out = back.settle(false);
+  assert.ok(!out.won && !out.pink && out.car === null && out.xp === 0);
+  assert.equal(out.cash, -400);
+  assert.equal(back.cash, 4600);
+  assert.ok(back.fit(back.car, 'tires', 1));
+  assert.equal(back.cash, 3200);
+  assert.equal(back.fit(back.car, 'engine', 3), false);
+  back.fit(back.car, 'tires', 0);
+  assert.equal(back.fitCost(back.car, 'tires', 1), 0);
+});
+test('rivals drive cleanly at every skill', () => {
+  for (const sk of [0, 0.5, 1]) {
+    let blown = 0;
+    for (let i = 0; i < 12; i++) {
+      const c = pool[(i * 7) % pool.length],
+        m = race({ rival: c.id, skill: sk, seed: i + 50 });
+      m.settle(90);
+      blown += m.result.rival.blown;
+      assert.ok(m.result.rival.et > 7, c.id);
+    }
+    assert.equal(blown, 0);
+  }
+});
+
+test('green runs from 92 to 95 percent of redline, wider only where the revs climb too fast to catch it', () => {
+  for (const c of pool) {
+    const s = S(c.id),
+      z = new DragCar(s).shifts;
+    for (const [a, b] of z) {
+      assert.ok(Math.abs(b / s.redline - 0.95) < 1e-9 && a <= 0.92 * s.redline + 1e-6 && a > 0.85 * s.redline, c.id);
+    }
+    assert.ok(Math.abs(z.at(-1)[0] / s.redline - 0.92) < 1e-9, c.id + ' top gear');
+  }
+});
+test('each shift zone gives its own result and only green pushes', () => {
+  const s = S('homura');
+  const at = (share) => {
+    const c = new DragCar(s);
+    c.launched = true;
+    c.gear = 3;
+    c.rpm = share * s.redline;
+    return [c.shift(1), c.boostT > 0];
+  };
+  assert.deepEqual(at(0.8), ['early', false]);
+  assert.deepEqual(at(0.87), ['good', false]);
+  assert.deepEqual(at(0.935), ['perfect', true]);
+  assert.deepEqual(at(0.97), ['late', false]);
+});
+test('only the driven wheels spin, and four driven wheels need far more revs to let go', () => {
+  const peak = (id, share) => {
+    const c = new DragCar(S(id));
+    c.rpm = share * c.s.redline;
+    c.launch();
+    let f = 0,
+      r = 0;
+    for (let i = 0; i < 1.2 / STEP; i++) {
+      c.step(STEP, 1);
+      f = Math.max(f, c.traction.front);
+      r = Math.max(r, c.traction.rear);
+    }
+    return [f, r];
+  };
+  assert.equal(driveOf(spec('koma')), DRIVETRAIN.FWD);
+  const [ff, fr] = peak('oni', 0.95);
+  assert.ok(ff > 0.4 && fr === 0, `front ${ff} ${fr}`);
+  const [rf, rr] = peak('homura', 0.95);
+  assert.ok(rf === 0 && rr > 0.4, `rear ${rf} ${rr}`);
+  const awd = pool.find((c) => driveOf(c) === DRIVETRAIN.AWD).id,
+    z = new DragCar(S(awd)).zone[1] / S(awd).redline;
+  assert.deepEqual(peak(awd, z + 0.08), [0, 0]);
+  const [af, ar] = peak(awd, 0.99);
+  assert.ok(af > 0.1 && af === ar, `all ${af} ${ar}`);
+});
+test('wheel slip fades out once the car catches its wheels up', () => {
+  const c = run(S('homura'), { rpm: S('homura').redline * 0.95 });
+  assert.equal(c.traction.slip, 0);
+});
+test('nitrous stays locked in first gear for the first half second', () => {
+  const c = new DragCar(S('homura'));
+  c.rpm = mid(c.zone);
+  c.launch();
+  assert.equal(c.nitrous(), false);
+  for (let i = 0; i < 0.52 / STEP; i++) c.step(STEP, 1);
+  assert.equal(c.gear, 1);
+  assert.equal(c.nitrous(), true);
+  assert.equal(c.nitrous(), false);
+});
+test('the finish is timed inside the step, so a few thousandths decide a race the same way every time', () => {
+  // the same run cut into steps of very different length must cross at the same moment
+  const cross = (dt) => {
+    const c = new DragCar(S('homura'));
+    c.x = QUARTER - 3.21;
+    c.v = 61.7;
+    c.acc = 0;
+    while (!c.et) c.advance(dt);
+    return c.et;
+  };
+  const t = 3.21 / 61.7;
+  for (const dt of [1 / 500, 1 / 144, 1 / 60, 1 / 30]) assert.ok(Math.abs(cross(dt) - t) < 1e-9, 'dt ' + dt);
+  // and reactions 3 ms apart stay 3 ms apart, though both fall inside one frame
+  const rt = [0.2121, 0.2151].map((late) => {
+    const m = race({ react: 0.4 });
+    toGreen(m);
+    until(m, () => m.clock >= 0.2);
+    m.launchDown(late - m.clock);
+    return m.me.rt;
+  });
+  assert.ok(Math.abs(rt[1] - rt[0] - 0.003) < 1e-9);
+  const m = race({ react: 0.21234 });
+  m.settle(60);
+  assert.ok(Math.abs(m.result.rival.rt - 0.21234) < 1e-9);
+});
+test('the time slip carries every split, in order', () => {
+  const c = run(S('homura'));
+  assert.ok(c.ft60 > 1 && c.ft60 < c.time60 && c.time60 < c.et);
+});
+test('every car in the game has a rating, electric ones included', () => {
+  for (const c of CARS) {
+    const { pi } = specsOf(newCar(c.id), c);
+    assert.ok(pi > 1000 && pi < 2300, `${c.id} ${pi}`);
+  }
+});
+
+const market = () =>
+  pool.map((c) => {
+    const { pi } = specsOf(newCar(c.id), c);
+    return { id: c.id, pi, rank: CLASSES.findIndex((k) => k[0] === classOf(pi)), best: bestPi(c), value: VALUE[c.id] * 1000 };
+  });
+test('no car costs more than one of a higher class unless it can be built into something better', () => {
+  const m = market(),
+    p = balance(m);
+  for (const a of m) {
+    assert.ok(VALUE[a.id] && p[a.id] > 0, a.id);
+    for (const b of m)
+      if (a.rank < b.rank && a.best <= b.best) assert.ok(p[a.id] < p[b.id], `${a.id} ${p[a.id]} ${b.id} ${p[b.id]}`);
+  }
+  assert.ok(CARS.every((c) => !c.cat || VALUE[c.id]) && Object.keys(VALUE).every((id) => CARS.some((c) => c.id === id)));
+});
+test('the first car is a few wins away, and a car on offer cannot be sold on at a profit', () => {
+  const p = Object.values(balance(market()));
+  assert.ok((Math.min(...p) - new DragGarage().cash) / purseOf(1250) < 12);
+  assert.ok(1 - MONEY.offer > MONEY.resale);
+  const seen = new Set(Array.from({ length: 40 }, (_, i) => offerOf(pool, i)));
+  assert.ok(seen.size > 10 && [...seen].every((id) => pool.some((c) => c.id === id)));
+});
+test('every car can be raised one class at a time to X, and no further', () => {
+  for (const c of pool) {
+    const g = DragGarage.fresh([c.id]),
+      order = CLASSES.map((k) => k[0]);
+    g.cash = 1e7;
+    for (let n = 0; ; n++) {
+      assert.ok(n < 6, c.id);
+      const pi = specsOf(g.car, c).pi,
+        u = classUp(g.car, c, (k, l) => g.fitCost(g.car, k, l));
+      if (!u) {
+        assert.equal(classOf(pi), 'X', c.id);
+        break;
+      }
+      assert.equal(order.indexOf(u.to), order.indexOf(classOf(pi)) + 1);
+      const had = g.cash;
+      assert.ok(g.fitAll(g.car, u.parts));
+      assert.equal(had - g.cash, u.cost);
+      assert.equal(classOf(specsOf(g.car, c).pi), u.to, c.id);
+    }
+  }
+});
+test('a class up is all or nothing, and old saves gain the parts they lack', () => {
+  const g = DragGarage.fresh(['koma']),
+    u = classUp(g.car, spec('koma'), (k, l) => g.fitCost(g.car, k, l));
+  g.cash = u.cost - 1;
+  const was = JSON.stringify(g);
+  assert.equal(g.fitAll(g.car, u.parts), false);
+  assert.equal(JSON.stringify(g), was);
+  const old = JSON.parse(was);
+  delete old.cars[0].parts.works;
+  assert.equal(new DragGarage(old).car.parts.works, 0);
+});
+
+test('stakes stay inside what both sides can cover', () => {
+  for (const cash of [0, 90, 400, 2600, 1e6]) {
+    const k = stakes(1500, cash);
+    assert.ok(k.max <= cash && k.max <= purseOf(1500) * MONEY.most + 50);
+    if (cash === 1e6) assert.ok(k.min < k.usual && k.usual < k.max);
+    if (!cash) assert.ok(k.max < k.min);
+  }
+  assert.equal(agreed(900, { brings: 500 }), 500);
+  assert.equal(agreed(300, { brings: 500 }), 300);
+  for (const r of makeLobby(1500, pool, 4, rng(5))) assert.ok(r.brings >= purseOf(1500) * 0.7 && r.brings % 50 === 0);
+});
+
+test('a free race costs nothing and pays cash and experience', () => {
+  const g = DragGarage.fresh(['kazan']),
+    f = freeRace(1275);
+  g.cash = 0;
+  assert.ok(g.stake(f, null));
+  assert.equal(g.settle(false).cash, 0); // walked away
+  assert.equal(g.cash + g.xp, 0);
+  g.stake(f, null);
+  const lost = g.settle(false, { finished: true, perfect: 0, top: 1275 });
+  assert.ok(lost.cash === f.consolation && lost.xp > 0);
+  g.stake(f, null);
+  const won = g.settle(true, { finished: true, perfect: 3, top: 1275 });
+  assert.ok(won.cash === f.prize && won.xp > lost.xp && f.prize > f.consolation);
+  assert.equal(g.cash, f.prize + f.consolation);
+  // never a better deal than the usual bet, and it survives saving
+  assert.ok(f.prize < purseOf(1275));
+  assert.equal(new DragGarage(JSON.parse(JSON.stringify(g))).xp, g.xp);
+});
+
+test('levels take a little longer each time and pay a bonus once', () => {
+  assert.equal(levelOf(0).level, 1);
+  assert.equal(levelOf(XP.first - 1).level, 1);
+  assert.equal(levelOf(XP.first).level, 2);
+  let was = 0;
+  for (let x = 0; x < 50000; x += 90) {
+    const l = levelOf(x);
+    assert.ok(l.level >= was && l.into >= 0 && l.into < l.need);
+    was = l.level;
+  }
+  const g = DragGarage.fresh(['kazan']);
+  g.xp = XP.first - 1;
+  g.cash = 0;
+  g.stake(freeRace(1200), null);
+  const r = g.settle(true, { finished: true, perfect: 0, top: 1200 });
+  assert.equal(r.level, 2);
+  assert.equal(r.bonus, 2 * XP.bonus);
+  assert.equal(g.cash, r.cash + r.bonus);
+});
+
+test('the time shown before buying is a clean run, and a full build always beats stock', () => {
+  for (const c of pool) {
+    const a = cleanRun(S(c.id)),
+      b = cleanRun(S(c.id, { parts: Object.fromEntries(PART_KEYS.map((k) => [k, k === 'works' ? 0 : 3])) }));
+    assert.ok(a.et > 7 && a.et < 17 && a.et <= run(S(c.id)).et + 0.02, `${c.id} ${a.et}`);
+    assert.ok(b.et < a.et && b.trap > a.trap, `${c.id} ${a.et} ${b.et}`);
+  }
+});
+test('better tires widen the perfect launch and grip harder, on every car', () => {
+  for (const c of pool) {
+    let width = 0,
+      grip = 0;
+    for (const tires of [0, 1, 2, 3]) {
+      const s = S(c.id, { parts: { tires } }),
+        [a, b] = new DragCar(s).zone;
+      assert.ok(b - a > width && s.grip > grip, c.id);
+      assert.ok(a > s.idle && b < s.redline * 0.9, c.id);
+      width = b - a;
+      grip = s.grip;
+    }
+  }
+  // the same revs that bog or spin on stock tires are perfect on slicks
+  const [a, b] = new DragCar(S('homura')).zone,
+    c = new DragCar(S('homura', { parts: { tires: 3 } }));
+  c.rpm = c.zone[0] + 20;
+  assert.ok(c.rpm < a || c.zone[1] > b);
+  c.launch();
+  assert.equal(c.log.launch, 'perfect');
+});
+
+test('perfect shifts pay by the rating of the car, win or lose', () => {
+  assert.ok(shiftPay(1136) >= 5 && shiftPay(1136) < shiftPay(1500) && shiftPay(1500) < shiftPay(2039));
+  // a bonus, never more than the race itself
+  for (let pi = 1100; pi < 2100; pi += 100) assert.ok(shiftPay(pi) * 7 < purseOf(pi));
+  const pay = (won, finished, wager = { cash: 100 }) => {
+    const g = DragGarage.fresh(['kazan', 'brisa']);
+    g.stake(wager, newCar('homura'));
+    return g.settle(won, { finished, perfect: 3, shifts: 3, pi: 1500, top: 1500 }).skill;
+  };
+  assert.equal(pay(true, true), 3 * shiftPay(1500));
+  assert.equal(pay(false, true), 3 * shiftPay(1500));
+  assert.equal(pay(false, false), 0);
+  assert.equal(pay(true, true, { pink: true }), 3 * shiftPay(1500));
+});

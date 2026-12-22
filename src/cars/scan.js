@@ -22,7 +22,41 @@ import varan from './scans/varan.bin';
 import bastion from './scans/bastion.bin';
 import orrery from './scans/orrery.bin';
 import hati from './scans/hati.bin';
+import haneul from './scans/haneul.bin';
+import cometa from './scans/cometa.bin';
+import kodiak from './scans/kodiak.bin';
+import mastiff from './scans/mastiff.bin';
+import kogarashi from './scans/kogarashi.bin';
+import nightjar from './scans/nightjar.bin';
+import fujin from './scans/fujin.bin';
+import halberd from './scans/halberd.bin';
+import koma from './scans/koma.bin';
+import taeyang from './scans/taeyang.bin';
+import tabi from './scans/tabi.bin';
+import akatsuki from './scans/akatsuki.bin';
+import rinocero from './scans/rinocero.bin';
+import dachs from './scans/dachs.bin';
+import luchs from './scans/luchs.bin';
+import bergwolf from './scans/bergwolf.bin';
+import oni from './scans/oni.bin';
+import warhawk from './scans/warhawk.bin';
+import kolibri from './scans/kolibri.bin';
+import kitsune from './scans/kitsune.bin';
+import tancho from './scans/tancho.bin';
+import yamaneko from './scans/yamaneko.bin';
+import mozu from './scans/mozu.bin';
+import isuka from './scans/isuka.bin';
+import raiden from './scans/raiden.bin';
+import akuma from './scans/akuma.bin';
+import bison from './scans/bison.bin';
+import tombo from './scans/tombo.bin';
+import hagane from './scans/hagane.bin';
+import norra from './scans/norra.bin';
+import solene from './scans/solene.bin';
+import fulmine from './scans/fulmine.bin';
+import kagero from './scans/kagero.bin';
 import zefiro from './scans/zefiro.bin';
+import rims from './scans/rims.bin';
 const FILES = {
     tsurugi,
     falke,
@@ -45,7 +79,42 @@ const FILES = {
     bastion,
     orrery,
     hati,
+    haneul,
+    cometa,
+    kodiak,
+    mastiff,
+    kogarashi,
+    nightjar,
+    fujin,
+    halberd,
+    koma,
+    taeyang,
+    tabi,
+    akatsuki,
+    rinocero,
+    dachs,
+    luchs,
+    bergwolf,
+    oni,
+    warhawk,
+    kolibri,
+    kitsune,
+    tancho,
+    yamaneko,
+    mozu,
+    isuka,
+    raiden,
+    akuma,
+    bison,
+    tombo,
+    hagane,
+    norra,
+    solene,
+    fulmine,
+    kagero,
     zefiro,
+    // not a body: the stored wheel designs, one part each
+    rims,
   },
   SCAN = {};
 // Each body is read the first time a car that wears it is built: inline bytes in the single-file build, a file beside
@@ -58,6 +127,13 @@ export function needScans(ids, step) {
   return Promise.allSettled(want.map((id) => (PENDING[id] ??= load(id)).then(() => step?.(++n, want.length)))).then((r) =>
     want.filter((id, i) => r[i].status === 'rejected' && (delete PENDING[id], true)),
   );
+}
+/** The stored wheel design of this name, once the file with all of them has been read. */
+export const scanRim = (k) => SCAN.rims?.rims[k]?.g;
+/** Forget a body, once no car wears it. It is read again the next time one does. */
+export function freeScan(id) {
+  delete SCAN[id];
+  delete PENDING[id];
 }
 async function load(id) {
   const src = FILES[id],
@@ -84,7 +160,7 @@ async function load(id) {
       return t;
     }),
   );
-  const out = { ver: H.ver || 1, body: {}, wing: {}, roof: {}, wheelfr: {}, wheelrr: {}, wf: {}, wr: {} };
+  const out = { ver: H.ver || 1, body: {}, wing: {}, roof: {}, wheelfr: {}, wheelrr: {}, wf: {}, wr: {}, rims: {} };
   for (const q of H.parts) {
     const P = new Uint16Array(buf, at + q.P, q.v * 3),
       N = new Int8Array(buf, at + q.N, q.v * 3),
@@ -109,7 +185,7 @@ async function load(id) {
       g.setAttribute('color', new THREE.BufferAttribute(l, 3));
     }
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, at + q.I, q.i), 1));
-    out[q.g][q.n] = { g, map: q.t < 0 ? null : tex[q.t] };
+    out[q.g][q.n] = { g, map: q.t < 0 ? null : tex[q.t], glow: q.e == null ? null : tex[q.e] };
   }
   SCAN[id] = out;
 }
@@ -155,6 +231,19 @@ function paintMap(m, map) {
   };
   m.customProgramCacheKey = () => 'scanpaint';
 }
+// a body with one picture for everything: the paint takes the chosen colour, its pale stripes stay pale
+function stripeMap(m, map) {
+  m.map = map;
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace(
+      '#include <map_fragment>',
+      `float lu=dot(texture2D(map,vMapUv).rgb,vec3(.333));
+      diffuseColor.rgb=mix(diffuseColor.rgb*smoothstep(.0,.009,lu),vec3(.62,.64,.67),smoothstep(.05,.1,lu));
+      if(!gl_FrontFacing)diffuseColor.rgb=vec3(.012);`,
+    );
+  };
+  m.customProgramCacheKey = () => 'scanstripe';
+}
 // half width of the stored skin at a station (z) and height, so the cabin can be fitted inside it
 const SIDE = {};
 export function scanSide(id) {
@@ -164,7 +253,7 @@ export function scanSide(id) {
     NY = 48,
     g = new Float32Array(NZ * NY),
     set = SCAN[id]?.body || {};
-  for (const k of ['paint', 'solid', 'carbon', 'outer', 'glass', 'under']) {
+  for (const k of ['paint', 'solid', 'skin', 'carbon', 'outer', 'glass', 'under']) {
     const q = set[k]?.g;
     if (!q) continue;
     const P = q.attributes.position.array,
@@ -226,6 +315,18 @@ function plainBody(c, s, { paint, pane, M, g, tail, lite }) {
     wing = new THREE.Group(),
     // a lift-off roof stored as its own part
     roof = Object.keys(s.roof || {}).length ? new THREE.Group() : null;
+  if (s.body.paint?.map) stripeMap(paint, s.body.paint.map);
+  if (s.body.skin)
+    mats.skin = P({
+      map: s.body.skin.map,
+      color: 0xffffff,
+      emissive: 0xffffff,
+      emissiveMap: s.body.skin.glow,
+      emissiveIntensity: 2.4,
+      roughness: 0.42,
+      metalness: 0.35,
+      clearcoat: 0.3,
+    });
   tail.side = THREE.DoubleSide;
   if (s.body.tail) {
     tail.map = tail.emissiveMap = s.body.tail.map;
@@ -243,7 +344,7 @@ function plainBody(c, s, { paint, pane, M, g, tail, lite }) {
       to.add(o);
       if (k === 'outer' || k === 'wind') outer.push(o);
       // seen from the driver's seat the panels are plain dark lining
-      if (!lite && (k === 'paint' || k === 'solid' || k === 'carbon')) g.add(new THREE.Mesh(set[k].g, LINING));
+      if (!lite && (k === 'paint' || k === 'solid' || k === 'skin' || k === 'carbon')) g.add(new THREE.Mesh(set[k].g, LINING));
     }
   g.add(wing);
   if (roof) g.add(roof);

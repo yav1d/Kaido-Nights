@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clamp, lerp, smooth, damp, rng, canvas } from './engine/util.js';
 import { Track } from './world/track.js';
 import { CARS, CATS, TRAFFIC } from './cars/specs.js';
-import { needScans } from './cars/scan.js';
+import { needScans, freeScan, scanReady } from './cars/scan.js';
 import { FILL, AMB } from './cars/cabin.js';
 import { PLATES, drawPlate, cleanText } from './cars/plates.js';
 import {
@@ -15,7 +15,9 @@ import {
   setFinish,
   FINISH,
   RIM_LIST,
+  RIM_MADE,
   buildCar,
+  carSteps,
   buildTrafficGeo,
   buildTruckGeo,
   wrapImported,
@@ -25,6 +27,16 @@ import { THEMES, makeSky, makeEnv, makeSkyline } from './world/env.js';
 import { World } from './world/world.js';
 import { Post } from './engine/post.js';
 import { Sound } from './engine/audio.js';
+import { createDrag } from './drag/mode.js';
+import { newCar, specsOf } from './drag/cardata.js';
+import { driveOf } from './drag/traction.js';
+import { CarLoader } from './garage/loader.js';
+import { createGrid } from './garage/grid.js';
+import { CLASSES, classOf } from './garage/filter.js';
+import { SHOWROOM, Drift, revAt } from './menu/showroom.js';
+import SHOTS from 'shots'; // { track: picture }, the same way from src/world/shots
+import RIM_PICS from 'rims'; // { wheel design: picture }, from src/garage/rims
+import THUMBS from 'thumbs'; // { id: picture }, put together by build.mjs from src/garage/thumbs
 const $ = (i) => document.getElementById(i),
   V3 = THREE.Vector3,
   TAU = Math.PI * 2;
@@ -47,6 +59,7 @@ const set = Object.assign(
     best: {},
     hud: true,
     mods: {},
+    used: {},
   },
   (() => {
     try {
@@ -56,9 +69,13 @@ const set = Object.assign(
     }
   })(),
 );
+// a wing saved under a code that is no longer in use becomes the street wing it always was
+for (const m of Object.values(set.mods || {})) if (m.wing === 's' + 'ti') m.wing = 'rally';
+// drag mode borrows the camera setting; the player's own choice waits here and is what gets saved
+const camKeep = { v: null };
 const save = () => {
   try {
-    localStorage.setItem(SAVE, JSON.stringify(set));
+    localStorage.setItem(SAVE, JSON.stringify({ ...set, cam: camKeep.v ?? set.cam }));
   } catch {}
 };
 const Q = {
@@ -313,7 +330,7 @@ function drawGuide(dt) {
     okV[NG] = 999;
     for (let i = NG; i--;) {
       const k = Math.abs(track.at(s0 + i * GS, {}).k);
-      okV[i] = Math.min(Math.sqrt((p.hold || 12) / Math.max(k, 1e-5)), Math.sqrt(okV[i + 1] ** 2 + 2 * 7 * GS));
+      okV[i] = Math.min(Math.sqrt((p.bite || 12) / Math.max(k, 1e-5)), Math.sqrt(okV[i + 1] ** 2 + 2 * 7 * GS));
     }
     for (let i = 0; i < NG; i++) {
       const ex = p.v - okV[i],
@@ -566,15 +583,20 @@ function getCar(id, lite) {
   if (cache.has(ck)) return cache.get(ck);
   const c = specOf(id),
     im = imported.find((i) => i.spec.id === id);
-  let g;
-  if (im) g = wrapImported(im.root, { spec: c, L: c.L, lhd: true, flip: c.flip });
-  else
-    g = buildCar(c, {
-      lite,
-      color: set.color[id] || c.color,
-      plate: { raijin: '06-66', sylph: '00-01', zephyr: '33-90', akuma: '17-86', tengu: '09-09' }[c.id] || '',
-    });
-  if (!lite && !im) {
+  return keepCar(
+    ck,
+    c,
+    im ? wrapImported(im.root, { spec: c, L: c.L, lhd: true, flip: c.flip }) : buildCar(c, buildOpts(c, lite)),
+    !lite && !im,
+  );
+}
+const buildOpts = (c, lite) => ({
+  lite,
+  color: set.color[c.id] || c.color,
+  plate: { raijin: '06-66', akuma: '17-86' }[c.id] || '',
+});
+function keepCar(ck, c, g, own) {
+  if (own) {
     dress(g.userData, c);
     outfit(g.userData, c);
   }
@@ -592,12 +614,8 @@ const home = (c) => c.plate || 'jp',
     homura: '20-30',
     tsurugi: '35-07',
     hayate: '07-77',
-    suiren: '55-30',
     raijin: '06-66',
-    sylph: '00-01',
-    zephyr: '33-90',
     akuma: '17-86',
-    tengu: '09-09',
   };
 function dress(u, c) {
   setPlate(u, plateStyle(c), set.ptext || (plateStyle(c) === home(c) ? PT[c.id] : ''));
@@ -608,7 +626,7 @@ const mod = (id) => set.mods[id] || {},
     none: 'None',
     lip: 'Lip',
     duck: 'Ducktail',
-    sti: 'Street',
+    rally: 'Street',
     gt: 'GT',
     hyper: 'Swan neck',
     twin: 'Twin deck',
@@ -677,12 +695,16 @@ function tuned(c) {
 }
 function outfit(u, c) {
   const m = mod(c.id),
-    w = [m.rim || c.rim, m.rimC || c.rimColor, m.cal || c.caliper].join(),
+    // a stored design is read first; until then the car keeps its own wheels
+    wait = RIM_MADE[m.rim] && !scanReady('rims'),
+    rim = (!wait && m.rim) || c.rim,
+    w = [rim, m.rimC || c.rimColor, m.cal || c.caliper].join(),
     wg = m.wing || c.wing;
   if (w !== (u.wk || [c.rim, c.rimColor, c.caliper].join())) {
-    setWheels(u, m.rim || c.rim, m.rimC || c.rimColor, m.cal || c.caliper);
+    setWheels(u, rim, m.rimC || c.rimColor, m.cal || c.caliper);
   }
   u.wk = w;
+  if (wait) needScans(['rims']).then((bad) => bad.length || outfit(u, c));
   if (wg !== (u.gk || c.wing)) setWing(u, wg);
   u.gk = wg;
   const K = u.K,
@@ -744,7 +766,7 @@ function glowUnder() {
     a = G.me,
     u = neon.material.uniforms;
   neon.removeFromParent();
-  if (!c || !a || a.u.imported) return;
+  if (!c || !a || a.id !== set.car || a.u.imported) return;
   u.uC.value.set(c).lerp(new THREE.Color(1, 1, 1), 0.1);
   u.uH.value.set(a.hw, a.hl);
   u.uS.value.set(a.hw * 2 + 2.6, a.hl * 2 + 2.2);
@@ -877,29 +899,34 @@ class Actor {
     place(this.o, this.s, this.lat + this.wide, this.yaw + this.slide);
     this.g.rotation.set(this.pitch, 0, this.roll, 'YXZ');
     this.g.position.y =
-      (this.u.ride || 0) -
+      (this.u.ride || 0) +
+      (this.lift || 0) -
       Math.abs(this.roll) * 0.2 +
       (this.v > 5 ? Math.sin(this.s * 0.9) * 0.0015 + Math.sin(this.s * 2.3) * 0.001 : 0);
     this.spin += (this.v * dt) / (this.spec.wheelR || 0.34);
     for (const w of this.u.wheels) {
-      w.spin.rotation.x = -this.spin * w.s;
+      w.spin.rotation.x = -(this.spin + ((w.front ? this.extraF : this.extra) || 0)) * w.s;
       // turned no further than the arches allow
       if (w.front) w.hold.rotation.y = -clamp(this.steer - this.slide * (this.style === 'grip' ? -1 : 0.9), -0.16, 0.16);
     }
-    const i = this.brake > 0.05 ? 5 : theme.night ? 1.5 : 1.25;
+    const i = this.brake > 0.05 ? 5 : G.state === 'menu' ? SHOWROOM.tail : theme.night ? 1.5 : 1.25;
     if (this.u.tail) this.u.tail.emissiveIntensity = i;
     this.u.tails?.forEach((m) => (m.emissiveIntensity = i * 0.6));
   }
 }
 const twp = new V3(),
   twv = new V3();
+let wasParked = false;
 function tyres(dt) {
-  if (G.state === 'menu') {
-    if (marks.count || smoke.visible) clearTyres();
-  } else
+  const parked = G.state === 'menu';
+  // whatever the last race left on the road goes when the menu opens
+  if (parked && !wasParked) clearTyres();
+  wasParked = parked;
+  if (parked) idling(dt);
+  else
     for (const a of G.cars) {
       const near = Math.abs(a.s - G.me.s) < 130;
-      if (!near || a.scrub < 0.12 || a.v < 8) {
+      if (!near || a.scrub < 0.12 || a.v < (a.axles ? 0.6 : 8)) {
         a.mk = 0;
         continue;
       }
@@ -909,7 +936,8 @@ function tyres(dt) {
       a.sm = (a.sm || 0) + dt * (a.style === 'drift' ? 46 : 20) * a.scrub * (a.me ? 1 : 0.5);
       const lay = (a.mk = (a.mk || 0) + step) > 1.1 && !a.u.imported;
       for (const w of a.u.wheels) {
-        if (w.front) continue;
+        // a dragster marks the road with whichever wheels it drives; its smoke comes from drag/juice.js
+        if (a.axles ? !(w.front ? a.axles.front : a.axles.rear) : w.front) continue;
         const x = w.hold.position.x,
           z = w.hold.position.z,
           lat = a.lat + a.wide + x * Math.cos(yaw) - z * Math.sin(yaw),
@@ -922,7 +950,7 @@ function tyres(dt) {
           marks.count = Math.min(NM, mki);
           marks.instanceMatrix.needsUpdate = true;
         }
-        if (a.sm >= 1) {
+        if (a.sm >= 1 && !a.axles) {
           track.pos(s - Math.random() * step, lat, 0.16, twp);
           const f = a.v * (0.3 + Math.random() * 0.2);
           twv.set(
@@ -973,12 +1001,24 @@ function drive(a, th, br, nos, dt, manual) {
     grip = c.grip * G * (1 + a.v * a.v * 0.00004);
   if (a.hold > 0) {
     a.hold -= dt;
-    if (rp > e.red * 0.985) a.hold = 0;
+    if (rp > e.red * 0.985 || (rp < e.red * 0.3 && a.gear > 1)) a.hold = 0;
   }
+  if (a.settle > 0) a.settle -= dt;
   if (a.shift > 0) a.shift -= dt;
   else if (!manual && !(a.hold > 0)) {
-    if (rp > e.red * 0.972 && a.gear < g.length) shiftTo(a, a.gear + 1);
-    else if (a.gear > 1 && k(a.v) * g[a.gear - 2] < e.red * (th > 0.5 ? 0.8 : 0.5)) shiftTo(a, a.gear - 1);
+    if (rp > e.red * 0.972 && a.gear < g.length) {
+      shiftTo(a, a.gear + 1);
+      a.settle = 2.5;
+    } else {
+      // Kick down for power, drop through the gears under braking so the engine is on the boil at the exit, and only
+      // step down lazily when coasting. Gears are skipped when the speed has fallen a long way.
+      // Just after an upshift it stays put unless the car is braking or bogging down, and first gear is a last resort:
+      // both keep it from hunting between two gears in slow traffic.
+      const top = e.red * (br > 0.1 ? 0.76 : a.settle > 0 ? 0.6 : th > 0.5 ? 0.84 : 0.5);
+      let n = a.gear;
+      while (n > 1 && k(a.v) * g[n - 2] < (n === 2 ? Math.min(top, e.red * 0.58) : top)) n--;
+      shiftTo(a, n);
+    }
   }
   rp = k(a.v) * g[a.gear - 1];
   const slip = !e.ev && a.v < 14 && a.gear === 1 ? e.red * (0.16 + 0.4 * th) * (1 - a.v / 14) : 0;
@@ -1006,7 +1046,7 @@ function drive(a, th, br, nos, dt, manual) {
   const kap = Math.abs(track.at(a.s, {}).k),
     over = Math.max(0, kap * a.v * a.v - grip * 1.12);
   a.over = over;
-  a.hold = grip * 1.12;
+  a.bite = grip * 1.12;
   a.acc = F / c.mass - (D / c.mass) * (a.v > 0.3 ? 1 : 0) - br * grip * 0.98 * (a.v > 0.2 ? 1 : 0) - Math.min(over * 1.5, 11);
   a.v = Math.max(0, a.v + a.acc * dt);
   a.brake = br;
@@ -1531,7 +1571,23 @@ function clearCars() {
   for (const a of cache.values()) scene.remove(a.o);
   G.cars = [];
 }
+/* A page left open keeps running the game it was loaded with, while the files beside it move on. Compare builds whenever
+   the player comes back to it or returns to the menu, and offer the new one. The single-file game has nothing to ask. */
+const BUILD = document.querySelector('meta[name=build]')?.content;
+async function checkBuild() {
+  if (!/^[0-9a-f]{12}$/.test(BUILD) || !location.protocol.startsWith('http')) return;
+  try {
+    const r = await fetch('version.json?' + Date.now(), { cache: 'no-store' }),
+      b = r.ok && (await r.json()).build;
+    if (b && b !== BUILD) $('stale').hidden = G.state !== 'menu';
+  } catch {}
+}
+addEventListener('focus', checkBuild);
+document.addEventListener('visibilitychange', () => document.hidden || checkBuild());
+$('renew').onclick = () => location.reload();
 function toMenu() {
+  checkBuild();
+  D.leave();
   G.state = 'menu';
   garage(null);
   clearCars();
@@ -1539,15 +1595,14 @@ function toMenu() {
   trafficTypes();
   traffic = [];
   world.update(130, 99);
-  G.me = new Actor(set.car, 130, theme.lanes > 3 ? 2 : 1);
-  G.me.me = true;
-  G.cars = [G.me];
-  G.all = [...G.cars];
+  park(set.car);
   G.orbit = G.orbit ?? -0.62;
   setUI('menu');
   renderMenu();
-  glowUnder();
   post.has = false;
+  // the race is over: only this car and its neighbours stay in memory
+  prune([set.car, ...loader.cache.keys()]);
+  loader.adopt(set.car, cache.get(set.car));
 }
 // a fresh grid: five rivals drawn at random in a race, none in a cruise
 const rivals = () =>
@@ -1558,10 +1613,13 @@ const rivals = () =>
         .slice(0, 5)
     : [];
 const go = () => {
+  loader.cancel();
+  if (set.mode === 'drag') return D.openLobby();
   const ids = rivals();
   busy(() => start(ids), [set.car, ...ids]);
 };
 function start(pick = rivals()) {
+  $('stale').hidden = true;
   garage(null);
   snd.start();
   clearCars();
@@ -1571,6 +1629,8 @@ function start(pick = rivals()) {
     race = set.mode === 'race',
     // a rival whose bodywork could not be read is left off the grid
     ids = race ? pick.filter((i) => CARS.some((c) => c.id === i)) : [];
+  prune([set.car, ...ids.map((i) => i + '*')]);
+  drove(set.car);
   G.me = new Actor(set.car, 40, theme.two ? 0 : 1);
   G.me.me = true;
   G.cars = [G.me];
@@ -2116,6 +2176,7 @@ function steer(d) {
 }
 function step(dt) {
   time += dt;
+  if (G.state === 'drag') return D.step(dt);
   const p = G.me;
   if (G.state === 'count') {
     const c = G.count;
@@ -2220,9 +2281,16 @@ function camera(dt) {
     if (G.aim) {
       G.orbit = damp(G.orbit, G.aim[0], 5, dt);
       G.oh = damp(G.oh ?? 1.15, G.aim[1], 5, dt);
-    } else G.orbit += drag.on || G.gar ? 0 : dt * 0.07;
-    G.md = damp(G.md || 5.9, G.gar === 'wheels' ? 6.2 : G.gar === 'plate' ? 5.4 : G.gar ? 7.2 : 5.9, 5, dt);
-    G.mx = damp(G.mx || 0, G.gar ? -330 : 0, 7, dt);
+    } else if (!G.gar) {
+      if (drag.on) drift.touch();
+      const f = drift.step(dt);
+      G.orbit += f.turn;
+      G.oh = damp(G.oh ?? 1.15, f.height, 0.6 * f.k, dt);
+      G.far = damp(G.far ?? 5.9, f.distance, 0.6 * f.k, dt);
+    }
+    const wide = G.gar || D.open;
+    G.md = damp(G.md || 5.9, G.gar === 'wheels' ? 6.2 : G.gar === 'plate' ? 5.4 : wide ? 7.2 : (G.far ?? 5.9), 5, dt);
+    G.mx = damp(G.mx || 0, wide ? -400 : 50, 7, dt);
     const c = p.o.position,
       d = G.md,
       a = -track.at(p.s, {}).h + G.orbit,
@@ -2237,6 +2305,11 @@ function camera(dt) {
     return;
   }
   cam.clearViewOffset();
+  if (G.state === 'drag' && D.side) {
+    inside(false);
+    D.camera(dt);
+    return;
+  }
   if (!drag.look) {
     G.fy = damp(G.fy || 0, 0, 3, dt);
     G.fp = damp(G.fp || 0, 0, 3, dt);
@@ -2656,7 +2729,7 @@ function cluster(g, p, e) {
   g.fillText(unit(), 514, 468);
 }
 /* ---- in-car displays ---- */
-const INK = { raijin: '#f2f4f6', sylph: '#ffb765', zephyr: '#ffd0a0', tengu: '#ff6a50' };
+const INK = { raijin: '#f2f4f6' };
 function bar(g, x, y, w, h, v, c, lab, ink = '#dfe6ec') {
   g.fillStyle = 'rgba(130,150,165,.25)';
   g.fillRect(x, y, w, h);
@@ -3199,6 +3272,7 @@ function roadMap(g, p, key, [x0, y0, x1, y1], { edge, road, me, rival, w }) {
   }
 }
 function drawHud(dt) {
+  if (G.state === 'drag') return D.hud(dt);
   if ((!set.hud && set.cam !== 2) || (++hf % 2 && dt < 0.03)) return;
   const p = G.me,
     e = p.spec.eng,
@@ -3332,7 +3406,7 @@ function render(dt) {
   const ex = p.spec.exhaust || [];
   flames.forEach((f, i) => {
     const e = ex[i];
-    f.visible = !!(p.nosOn && e && !p.u.imported);
+    f.visible = !!(p.nosOn && e && !p.u.imported && G.state !== 'drag');
     if (f.visible) {
       if (f.parent !== p.g) p.g.add(f);
       f.position.set(e[0], e[1], p.hl - 0.02);
@@ -3439,14 +3513,16 @@ function render(dt) {
     const k = post.w / 1920;
     post.mirror(mirTex, 684 * k, post.h - 162 * k, 552 * k, 138 * k);
   }
+  const rv = !play && revT >= 0 ? revAt((revT += dt), p.spec.eng) : null;
+  if (!rv) revT = -1;
   snd.update({
-    on: play && G.state !== 'pause' && G.state !== 'results',
-    rpm: p.rpm,
+    on: rv ? rv.on : play && G.state !== 'pause' && G.state !== 'results',
+    rpm: rv ? rv.rpm : p.rpm,
     red: p.spec.eng.red,
-    load: p.load || 0,
+    load: rv ? rv.load : p.load || 0,
     boost: p.spec.eng.turbo ? p.boost : 0,
     v: p.v,
-    inside: set.cam === 2,
+    inside: play && set.cam === 2,
     skid: clamp(
       (p.over || 0) * 0.35 +
         (Math.abs(p.latV) > 7 ? 0.25 : 0) +
@@ -3462,6 +3538,11 @@ let last = 0,
   slowN = 0;
 function loop(t) {
   requestAnimationFrame(loop);
+  // the All Cars grid covers everything: leave the graphics card to it
+  if (grid.open) {
+    last = t;
+    return;
+  }
   const raw = (t - last) / 1000;
   last = t;
   if (G.state === 'load' || !G.me) return;
@@ -3496,7 +3577,7 @@ function loop(t) {
 
 /* ================= menus ================= */
 function setUI(s) {
-  for (const i of ['menu', 'hud', 'pause', 'results', 'add', 'cred']) $(i).hidden = i !== s;
+  for (const i of ['menu', 'hud', 'pause', 'results', 'add', 'cred', 'lobby', 'drag', 'slipres']) $(i).hidden = i !== s;
   document.body.dataset.s = s;
 }
 const popup = () => !$('add').hidden || !$('cred').hidden;
@@ -3520,6 +3601,11 @@ function credits() {
   $('credl').innerHTML =
     `<h3>Car bodywork</h3><ul>${cars.join('')}${own.join('')}</ul>` +
     '<p>These bodies were changed for the game: simplified, badges and lettering removed, recolored, and given new cabins, lights and plates.</p>' +
+    `<h3>Wheels</h3><ul>${row(
+      'Thirteen wheel designs',
+      `${link('https://sketchfab.com/models/5e04d32fcb174e3b882857168ddb2059', 'Original model')} by Imagigoo`,
+      link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0'),
+    )}</ul><p>The wheels were simplified, renamed, and given new colors, tires and brakes.</p>` +
     `<h3>Software and lettering</h3><ul>${row('three.js', link('https://threejs.org', '3D graphics library'), 'MIT License')}${row(
       'Saira, Saira Condensed',
       `${link('https://fonts.google.com/specimen/Saira', 'Typefaces')} by Omnibus-Type`,
@@ -3551,12 +3637,24 @@ function renderMenu() {
   $('cname').textContent = c.name;
   $('ctag').textContent = c.tag;
   $('stats').innerHTML = statRows(c);
-  $('garc').textContent = `${roster().length} cars`;
+  $('garc').textContent = `(${roster().length})`;
+  renderCar(c);
   if (G.gar) renderGarage();
+  const strip = set.mode === 'drag',
+    tk = strip ? 'strip' : set.track,
+    on = THEMES[tk];
+  $('menu').style.setProperty('--ac', PREV[tk][1]);
+  $('go').textContent = strip ? 'Open lobby' : 'Start';
+  const card = $('tcard');
+  card.disabled = strip;
+  card.children[0].src = SHOTS[tk] || '';
+  card.children[1].textContent = on.name;
+  card.children[2].textContent = on.desc;
   $('tracks').innerHTML = Object.entries(THEMES)
+    .filter(([, t]) => !t.hidden)
     .map(
       ([k, t]) =>
-        `<button data-t="${k}" class="${k === set.track ? 'on' : ''} ${k}"><b>${t.name}</b><span>${t.desc}</span></button>`,
+        `<button data-t="${k}" style="--tc:${PREV[k][1]}" class="${k === set.track ? 'on' : ''}"><img alt="" src="${SHOTS[k] || ''}"><b>${t.name}</b><span>${t.desc}</span><em>${t.km} km</em></button>`,
     )
     .join('');
   document.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === set.mode));
@@ -3566,8 +3664,39 @@ function renderMenu() {
       ? bt
         ? 'Best time ' + fmt(bt)
         : `${THEMES[set.track].km} km, six cars`
-      : 'No finish line. Chain near misses.';
+      : set.mode === 'drag'
+        ? 'Race for cash, XP or pink slips.'
+        : 'No finish line. Chain near misses.';
 }
+/** The card about the car on show, the class filter beside its name, and the player's money. */
+function renderCar(c) {
+  const pi = ratingOf(specOf(set.car)),
+    k = classOf(pi),
+    col = CLASSES.find((q) => q[0] === k)[2],
+    n = {};
+  for (const q of roster()) n[classOf(ratingOf(q))] = (n[classOf(ratingOf(q))] || 0) + 1;
+  // a car from another class was chosen some other way: the filter no longer holds
+  if (G.cls && G.cls !== k) G.cls = '';
+  $('tname').textContent = c.name;
+  $('crest').innerHTML =
+    `<svg viewBox="0 0 62 70" aria-hidden="true"><path d="M31 2l27 11v27c0 14-12 22-27 28C16 62 4 54 4 40V13z" fill="#120d12" stroke="${col}" stroke-width="3"/><path d="M4 30L58 18v10L4 40z" fill="${col}" opacity=".35"/><text x="31" y="43"${(c.badge || '').length > 3 ? ' textLength="42" lengthAdjust="spacingAndGlyphs"' : ''}>${esc(c.badge || c.name[0])}</text></svg>`;
+  $('crank').innerHTML = `<b style="background:${col}">${k}</b><span>${pi}</span>`;
+  $('tcls').innerHTML =
+    `<option value="">All classes</option>` +
+    CLASSES.filter((q) => n[q[0]])
+      .reverse()
+      .map((q) => `<option value="${q[0]}"${q[0] === G.cls ? ' selected' : ''}>Class ${q[0]} (${n[q[0]]})</option>`)
+      .join('');
+  const w = D.wallet();
+  $('purse').innerHTML = `<b>$${w.cash.toLocaleString('en-US')}</b><span>Level ${w.level}</span>`;
+}
+/** Open one of the panels over the menu, or close whichever is open. */
+function sheet(id) {
+  for (const i of ['tsheet', 'setd']) $(i).hidden = i !== id;
+  $('veil').hidden = !id;
+  $('setb').setAttribute('aria-expanded', id === 'setd');
+}
+const sheetOpen = () => !$('veil').hidden;
 /* ---- garage: choose a car, then edit it ---- */
 const TABS = { cars: 'Cars', paint: 'Paint', wheels: 'Wheels', body: 'Body', cabin: 'Interior', plate: 'Plate', tune: 'Tune' },
   AIM = { paint: [-0.62, 1.15], wheels: [1.32, 0.62], body: [0.55, 1.3], plate: [0.12, 1.0] };
@@ -3690,8 +3819,9 @@ function renderGarage() {
         'Style',
         'rim',
         [
-          ...(RIM_LIST[c.rim] ? [] : [[c.rim, rimIcon('six') + 'Original']]),
+          ...(RIM_LIST[c.rim] || RIM_MADE[c.rim] ? [] : [[c.rim, rimIcon('six') + 'Original']]),
           ...Object.entries(RIM_LIST).map(([k, n]) => [k, rimIcon(k) + n]),
+          ...Object.entries(RIM_MADE).map(([k, n]) => [k, `<img alt="" src="${RIM_PICS[k]}">` + n]),
         ],
         m.rim || c.rim,
         'rims',
@@ -3809,6 +3939,7 @@ function edit(k, v) {
   const id = set.car,
     c = specOf(id),
     a = cache.get(id);
+  // a car still on its way to the turntable picks the change up when it is put together
   if (k === 'paint') {
     set.color[id] = v;
     tint(id, v);
@@ -3832,7 +3963,7 @@ function edit(k, v) {
 }
 function refit(a, c) {
   if (a && !a.u.imported) outfit(a.u, c);
-  G.me.spec = tuned(c);
+  if (G.me.id === c.id) G.me.spec = tuned(c);
   glowUnder();
 }
 function stock() {
@@ -3874,7 +4005,9 @@ function opts() {
     (e) =>
       (e.innerHTML = o
         // volume of traffic is set before a drive, so the pause menu leaves it out
-        .filter((q) => q[0] !== 'traffic' || e.closest('#right'))
+        .filter((q) => q[0] !== 'traffic' || e.closest('#setd'))
+        // drag races are always manual, with a camera of their own
+        .filter((q) => G.prev !== 'drag' || G.state !== 'pause' || ['mph', 'quality', 'vol'].includes(q[0]))
         .map((q) => `<button data-o="${q[0]}"><span>${q[1]}</span><b>${q[2]}</b></button>`)
         .join('')),
   );
@@ -3903,23 +4036,287 @@ function opt(k) {
   opts();
   if (G.state === 'menu') renderMenu();
 }
+/* ---- the turntable ---- */
+/** The one place the menu shows a car. The camera, the lights and the underglow all look here. */
+const drift = new Drift(matchMedia('(prefers-reduced-motion: reduce)').matches);
+let revT = -1;
+/** The car that has just taken its place gives two blips of throttle. */
+function blip() {
+  if (G.state !== 'menu' || !G.me.spec.eng) return;
+  snd.start();
+  snd.engine(G.me.spec.eng.ev ? 0 : G.me.spec.eng.cyl);
+  revT = 0;
+}
+/** A parked car with an engine breathes: thin smoke from each tailpipe, more of it while it revs. */
+let puffT = 0;
+function idling(dt) {
+  const p = G.me,
+    X = SHOWROOM.exhaust,
+    ex = p.spec.exhaust || [];
+  if (p.spec.eng?.ev || !ex.length || p.u.imported || G.gar === 'cabin') return;
+  puffT += dt * (revT >= 0 ? X.revRate : X.rate);
+  p.g.updateWorldMatrix(true, false);
+  p.g.getWorldQuaternion(tq);
+  for (; puffT >= 1; puffT--) {
+    const e = ex[(Math.random() * ex.length) | 0];
+    p.g.localToWorld(twp.set(e[0], e[1], p.hl + 0.02));
+    twv
+      .set(
+        (Math.random() - 0.5) * 0.25,
+        X.rise + Math.random() * 0.12,
+        X.speed * (0.7 + Math.random() * 0.6) * (revT >= 0 ? 2.4 : 1),
+      )
+      .applyQuaternion(tq);
+    puff(twp, twv, X.strength, X.size * (0.8 + Math.random() * 0.6));
+  }
+}
+const CarSpawnPoint = { s: 130, lane: () => (theme.lanes > 3 ? 2 : 1) };
+function park(id) {
+  clearCars();
+  G.me = new Actor(id, CarSpawnPoint.s, CarSpawnPoint.lane());
+  G.me.me = true;
+  G.cars = [G.me];
+  G.all = [G.me];
+  if (!G.me.u.imported) {
+    // plates and colours may have changed since a neighbour was built
+    const c = specOf(id);
+    tint(id, set.color[id] || c.color);
+    dress(G.me.u, c);
+    outfit(G.me.u, c);
+  }
+  glowUnder();
+}
+const frame = () => new Promise((r) => (document.hidden ? setTimeout(r, 4) : requestAnimationFrame(r)));
+const SLICE = 5; // ms of building per frame
+/** Build a car a few milliseconds at a time, and hand it to the graphics card before anybody has to look at it. */
+async function assemble(id) {
+  if (cache.has(id) || imported.some((i) => i.spec.id === id)) return getCar(id);
+  const c = specOf(id),
+    it = carSteps(c, buildOpts(c));
+  let r,
+    t = performance.now();
+  while (!(r = it.next()).done)
+    if (performance.now() - t > SLICE) {
+      await frame();
+      t = performance.now();
+    }
+  // a race may have needed it in the meantime
+  if (cache.has(id)) return cache.get(id);
+  await frame();
+  const a = keepCar(id, c, r.value, true),
+    old = R.getRenderTarget();
+  R.setRenderTarget(post.rt);
+  const done = R.compileAsync(a.o, cam, scene);
+  R.setRenderTarget(old);
+  await done;
+  const tex = new Set();
+  a.o.traverse((m) => eachTexture(m, (q) => tex.add(q)));
+  for (const q of tex) {
+    if (!q.image || q.isRenderTargetTexture) continue;
+    R.initTexture(q);
+    await frame();
+  }
+  return a;
+}
+function eachTexture(m, f) {
+  for (const q of [m.material].flat()) if (q) for (const k in q) if (q[k]?.isTexture) f(q[k]);
+}
+/** Give back a car's memory: everything it uses that no other car still in memory does. */
+function release(ck, wanted = []) {
+  const a = cache.get(ck);
+  if (!a || a.u.imported) return;
+  if (neon.parent === a.o) neon.removeFromParent();
+  drop(ck);
+  const used = new Set(),
+    all = (o, f) =>
+      o.traverse((m) => {
+        if (!m.isMesh) return;
+        f(m.geometry);
+        for (const q of [m.material].flat()) f(q);
+        eachTexture(m, f);
+      });
+  for (const b of cache.values()) all(b.o, (q) => used.add(q));
+  all(a.o, (q) => used.has(q) || (used.add(q), q.dispose()));
+  const id = a.spec.id;
+  if (a.spec.scan && !wanted.includes(id) && !cache.has(id) && !cache.has(id + '*')) freeScan(a.spec.scan);
+}
+function prune(keep) {
+  const ids = keep.map((k) => k.replace('*', ''));
+  for (const k of [...cache.keys()]) if (!keep.includes(k)) release(k, ids);
+}
+/** The cars in the order the garage lists them: what left and right step through. */
+function browse() {
+  const k = (c) => (isImp(c.id) ? 'own' : c.cat),
+    l = [...Object.keys(CATS), 'own'].flatMap((q) => roster().filter((c) => k(c) === q)),
+    f = G.gar ? (G.cat ? l.filter((c) => k(c) === G.cat) : l) : G.cls ? l.filter((c) => classOf(ratingOf(c)) === G.cls) : l;
+  return (f.some((c) => c.id === set.car) ? f : l).map((c) => c.id);
+}
+// the first car of a list, in the order the garage shows them
+const browseIn = (l) => Object.keys(CATS).flatMap((q) => l.filter((c) => c.cat === q))[0]?.id ?? l[0].id;
+const loader = new CarLoader({
+  read: async (id) => {
+    if ((await needScans(scansOf([id]))).length) throw Error('no bodywork');
+  },
+  build: assemble,
+  show: (id) => {
+    if (G.state !== 'menu' || D.open) return;
+    park(id);
+    renderMenu();
+    if (!document.hidden) blip();
+  },
+  free: (id) => release(id),
+  order: browse,
+  idle: () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 600 }) : setTimeout(r, 120))),
+  onState: (s, id) => {
+    const on = s === 'waiting' || s === 'loading';
+    $('tload').textContent = on
+      ? `Loading ${specOf(id).name}`
+      : s === 'failed'
+        ? `The ${specOf(id).name} could not be loaded`
+        : '';
+    $('tload').classList.toggle('on', on);
+    if (s === 'failed') {
+      set.car = loader.shown;
+      save();
+      renderMenu();
+    }
+  },
+});
+/** Choose a car. Its name and figures change at once; the car itself follows as soon as it is ready. */
 function pick(id) {
   set.car = id;
   save();
-  busy(() => {
-    id = set.car;
+  renderMenu();
+  if (G.gar === 'cars')
     setTimeout(() => document.querySelector('.cars .on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
-    clearCars();
-    G.me = new Actor(id, 130, theme.lanes > 3 ? 2 : 1);
-    G.me.me = true;
-    G.cars = [G.me];
-    G.all = [G.me];
-    glowUnder();
-    renderMenu();
+  loader.select(id);
+}
+const turn = (d) => {
+  const o = browse(),
+    n = o.length;
+  pick(o[(o.indexOf(set.car) + d + n) % n]);
+};
+/* ---- every car at a glance ---- */
+const drove = (id) => {
+  set.used[id] = Date.now();
+  save();
+};
+const PI = new Map();
+/** The performance rating drag mode uses, for the car as it stands in the garage. */
+function ratingOf(c) {
+  const t = tuned(c),
+    k = [c.id, t.eng.kw, t.grip].join();
+  if (!PI.has(k)) {
+    let v = 0;
+    try {
+      v = specsOf(newCar(c.id), t).pi;
+    } catch {}
+    PI.set(k, Number.isFinite(v) ? v : 0);
+  }
+  return PI.get(k);
+}
+const shots = {}; // pictures of the player's own models, taken when they are first on show
+const grid = createGrid($('all'), {
+  thumb: (q) => THUMBS[q.id] || shots[q.id] || '',
+  cats: () => ({ ...CATS, own: 'Your own' }),
+});
+const allCars = () =>
+  roster().map((c) => ({
+    key: c.id,
+    id: c.id,
+    name: c.name,
+    tag: c.tag,
+    pi: ratingOf(c),
+    cat: isImp(c.id) ? 'own' : c.cat,
+    sub: `${Math.round(tuned(c).eng.kw * 1.341)} hp, ${driveOf(c)}`,
+    used: set.used[c.id] || 0,
+  }));
+const openGrid = () => {
+  if (isImp(set.car) && G.me.id === set.car) shots[set.car] ??= portrait(G.me.o);
+  grid.show(allCars(), { title: 'All cars', current: set.car, onPick: (q) => pick(q.id) });
+};
+/** A small picture of a car from the front corner, on nothing. */
+function portrait(o, W = 284, H = 150, S = 3) {
+  const sc = new THREE.Scene(),
+    pc = new THREE.PerspectiveCamera(20, W / H, 0.1, 60),
+    rt = new THREE.WebGLRenderTarget(W * S, H * S, { type: THREE.FloatType }),
+    px = new Float32Array(W * S * H * S * 4),
+    back = [
+      o.parent,
+      o.position.clone(),
+      o.rotation.clone(),
+      R.getRenderTarget(),
+      R.getClearColor(new THREE.Color()),
+      R.getClearAlpha(),
+    ];
+  sc.environment = scene.environment;
+  sc.environmentIntensity = 1.5;
+  const sun = new THREE.DirectionalLight(0xfff4e6, 2.6);
+  sun.position.set(-4, 6, -5);
+  sc.add(sun, new THREE.HemisphereLight(0xe8eeff, 0x55534f, 2.2));
+  o.position.set(0, 0, 0);
+  o.rotation.set(0, 0, 0);
+  sc.add(o);
+  pc.position.set(-10.5, 3.1, -10.2);
+  pc.lookAt(0, 0.56, 0);
+  pc.updateMatrixWorld();
+  sc.updateMatrixWorld(true);
+  // fill the frame: measure the car as this camera sees it, then centre and scale the picture to match
+  const lo = new THREE.Vector2(9, 9),
+    hi = new THREE.Vector2(-9, -9),
+    v = new THREE.Vector3();
+  o.traverseVisible((m) => {
+    const p = m.isMesh && m !== neon && m.material.colorWrite && m.geometry.attributes.position;
+    for (let i = 0; p && i < p.count; i += 7) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).project(pc);
+      if (!Number.isFinite(v.x + v.y)) continue; // one bad point would blank the whole picture
+      lo.min(v);
+      hi.max(v);
+    }
   });
+  const k = Math.min(1.88 / (hi.x - lo.x), 1.84 / (hi.y - lo.y));
+  pc.projectionMatrix
+    .premultiply(new THREE.Matrix4().makeTranslation(-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, 0))
+    .premultiply(new THREE.Matrix4().makeScale(k, k, 1));
+  R.setClearColor(0, 0);
+  R.setRenderTarget(rt);
+  R.clear();
+  R.render(sc, pc);
+  R.readRenderTargetPixels(rt, 0, 0, W * S, H * S, px);
+  R.setRenderTarget(back[3]);
+  R.setClearColor(back[4], back[5]);
+  rt.dispose();
+  back[0]?.add(o);
+  o.position.copy(back[1]);
+  o.rotation.copy(back[2]);
+  const cv = document.createElement('canvas'),
+    g = cv.getContext('2d'),
+    im = g.createImageData(W, H),
+    curve = (v) => 255 * ((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14)) ** (1 / 2.2);
+  cv.width = W;
+  cv.height = H;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const s = [0, 0, 0, 0];
+      for (let j = 0; j < S; j++)
+        for (let i = 0; i < S; i++) {
+          const p = (((H - 1 - y) * S + j) * W * S + x * S + i) * 4,
+            a = Math.min(1, px[p + 3]);
+          for (let k = 0; k < 3; k++) s[k] += Math.min(px[p + k], 8) * a;
+          s[3] += a;
+        }
+      const p = (y * W + x) * 4;
+      for (let k = 0; k < 3; k++) im.data[p + k] = s[3] ? curve(Math.max(0, s[k] / s[3])) : 0;
+      im.data[p + 3] = (s[3] / S / S) * 255;
+    }
+  g.putImageData(im, 0, 0);
+  return cv.toDataURL('image/webp', 0.86);
 }
 // Stored bodies are read only when a car that wears them is first built, behind a preview of the map
-const scansOf = (ids) => ids.map((i) => specOf(i).scan).filter(Boolean);
+const scansOf = (ids) => [
+  ...ids.map((i) => specOf(i).scan).filter(Boolean),
+  ...(ids.some((i) => RIM_MADE[mod(i).rim]) ? ['rims'] : []),
+];
 async function ready(ids) {
   const failed = await needScans(scansOf(ids), (n, t) => loadNote(`Loading cars  ${n} / ${t}`, n / t));
   if (failed.length) {
@@ -3939,17 +4336,18 @@ const PREV = {
   touge: ['#08140e', '#5fae6a'],
   gyaku: ['#140910', '#ff4a6a'],
   tropic: ['#05222a', '#3fd0c0'],
+  strip: ['#1d1420', '#ff9a4a'],
 };
 // the loading screen is a picture of the road ahead: its whole course, start to finish, over the track's colours
-function showLoad(msg = 'Loading') {
-  const t = THEMES[set.track] || THEMES.sunset,
+function showLoad(msg = 'Loading', id = set.track) {
+  const t = THEMES[id] || THEMES.sunset,
     cv = $('lmap');
   loadNote(msg, 0);
-  if (cv.dataset.t === set.track) return;
-  cv.dataset.t = set.track;
+  if (cv.dataset.t === id) return;
+  cv.dataset.t = id;
   $('lname').textContent = t.name;
-  $('ldesc').textContent = `${t.desc}  ·  ${t.km} km  ·  ${t.lanes} lanes`;
-  const [bg, ac] = PREV[set.track] || PREV.sunset,
+  $('ldesc').textContent = t.hidden ? t.desc : `${t.desc}  ·  ${t.km} km  ·  ${t.lanes} lanes`;
+  const [bg, ac] = PREV[id] || PREV.sunset,
     W = cv.width,
     H = cv.height,
     g = cv.getContext('2d'),
@@ -4080,8 +4478,8 @@ function showLoad(msg = 'Loading') {
   g.fillStyle = sh;
   g.fillRect(0, 0, W * 0.45, H);
 }
-function busy(fn, ids = [set.car]) {
-  showLoad();
+function busy(fn, ids = [set.car], id = set.track) {
+  showLoad('Loading', id);
   $('load').hidden = false;
   setTimeout(async () => {
     try {
@@ -4126,8 +4524,10 @@ function results() {
   snd.update({ on: false, rpm: 900, red: 8000, load: 0, boost: 0, v: 0, skid: 0, nos: 0 });
 }
 function pause(on) {
-  if (on && (G.state === 'race' || G.state === 'count')) {
+  if (on && (G.state === 'race' || G.state === 'count' || G.state === 'drag')) {
     G.prev = G.state;
+    $('restart').hidden = G.state === 'drag';
+    $('plose').hidden = G.state !== 'drag';
     G.state = 'pause';
     opts();
     setUI('pause');
@@ -4135,9 +4535,52 @@ function pause(on) {
   } else if (!on && G.state === 'pause') {
     G.state = G.prev;
     post.has = false;
-    setUI('hud');
+    setUI(G.state === 'drag' ? 'drag' : 'hud');
   }
 }
+
+/* ================= drag mode ================= */
+// how long after the frame on screen an input came, in seconds
+function late(e) {
+  return clamp((e.timeStamp - last) / 1000, 0, 0.05);
+}
+const D = createDrag({
+  scene,
+  cam,
+  G,
+  set,
+  key,
+  snd,
+  puff,
+  renderer: R,
+  late,
+  camKeep,
+  tint,
+  tint1,
+  busy,
+  toMenu,
+  setUI,
+  clearCars,
+  clearTyres,
+  drove,
+  loadTrack,
+  laneX,
+  track: () => track,
+  world: () => world,
+  edge: () => world.L,
+  // read and build a car a little at a time, behind whatever is on show
+  stage: async (id) => {
+    if ((await needScans(scansOf([id]))).length) throw Error('no bodywork');
+    await assemble(id);
+  },
+  prune,
+  blip,
+  actor: (id, s, lane, lite) => new Actor(id, s, lane, lite),
+  noTraffic: () => (traffic = []),
+  // the picture jumped: forget the last frame so it does not smear
+  fresh: () => (post.has = false),
+  quiet: () => snd.update({ on: false, rpm: 900, red: 8000, load: 0, boost: 0, v: 0, skid: 0, nos: 0 }),
+});
 
 /* ================= imported cars ================= */
 const CRED = [
@@ -4241,8 +4684,18 @@ $('plt').addEventListener('input', (e) => {
 addEventListener('keydown', (e) => {
   const k = e.code,
     s = G.state;
+  if (grid.open) return grid.key(e);
+  if (e.target.tagName === 'SELECT') return;
   if (e.target.tagName === 'INPUT') {
     if (k === 'Enter' || k === 'Escape') e.target.blur();
+    return;
+  }
+  if (D.open && s === 'menu') {
+    if (k === 'Escape') busy(toMenu);
+    return;
+  }
+  if (s === 'menu' && !$('menu').hidden && sheetOpen()) {
+    if (k === 'Escape') sheet(null);
     return;
   }
   if (G.gar && s === 'menu' && k === 'Escape' && !popup()) {
@@ -4250,14 +4703,17 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
-  if (e.ctrlKey && /^Key[ASDERPCHMQFGN]$/.test(k) && (s === 'race' || s === 'count')) e.preventDefault();
-  if (e.repeat) return;
+  if (e.ctrlKey && /^Key[ASDERPCHMQFGN]$/.test(k) && (s === 'race' || s === 'count' || s === 'drag')) e.preventDefault();
+  // holding left or right runs through the garage
+  if (e.repeat && !(s === 'menu' && !popup() && /^(Arrow(Left|Right)|Key[AD])$/.test(k))) return;
   key[k] = true;
   if (s === 'menu' && !popup()) {
-    const r = roster(),
-      i = r.findIndex((c) => c.id === set.car);
-    if (k === 'ArrowRight' || k === 'KeyD') pick(r[(i + 1) % r.length].id);
-    if (k === 'ArrowLeft' || k === 'KeyA') pick(r[(i - 1 + r.length) % r.length].id);
+    if (k === 'ArrowRight' || k === 'KeyD') turn(1);
+    if (k === 'ArrowLeft' || k === 'KeyA') turn(-1);
+    if (k === 'KeyV') {
+      e.preventDefault();
+      openGrid();
+    }
     if (k === 'KeyG') garage(G.gar ? null : 'cars');
     if (k === 'Enter' && !G.gar) {
       e.preventDefault();
@@ -4271,6 +4727,12 @@ addEventListener('keydown', (e) => {
   }
   if (k === 'Escape' || k === 'KeyP') {
     pause(s !== 'pause');
+    return;
+  }
+  if (s === 'drag') {
+    D.keydown(k, late(e));
+    if (k === 'KeyM') snd.volume(snd.vol ? 0 : set.vol || 0.7);
+    if (k === 'KeyF') full();
     return;
   }
   if (s === 'race' || s === 'count') {
@@ -4302,7 +4764,7 @@ addEventListener('keydown', (e) => {
 });
 // Ctrl is a driving key, and Ctrl+W closes a tab: ask first mid-race, and capture the keys in full screen
 addEventListener('beforeunload', (e) => {
-  if (G.state === 'race' || G.state === 'count') {
+  if (G.state === 'race' || G.state === 'count' || G.state === 'drag') {
     e.preventDefault();
     e.returnValue = '';
   }
@@ -4318,19 +4780,24 @@ async function full() {
     toast('Full screen is blocked here. Press F11');
   }
 }
-addEventListener('keyup', (e) => (key[e.code] = false));
+addEventListener('keyup', (e) => {
+  key[e.code] = false;
+  if (G.state === 'drag') D.keyup(e.code, late(e));
+});
 addEventListener('blur', () => {
   for (const k in key) key[k] = false;
+  D.release();
   pause(true);
 });
 addEventListener('resize', resize);
-$('menu').addEventListener('pointerdown', (e) => {
-  if (e.target.closest('button,a,input,#gar')) return;
-  drag.on = true;
-  G.aim = null;
-  drag.x = e.clientX;
-  drag.y = e.clientY;
-});
+for (const id of ['menu', 'lobby'])
+  $(id).addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button,a,input,select,#gar,#lobp,#lbuy,.glass')) return;
+    drag.on = true;
+    G.aim = null;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  });
 // on the road, holding a mouse button and dragging looks around; letting go eases the view back
 addEventListener('pointerdown', (e) => {
   if (G.state === 'menu' || e.target.closest('button,a,input,#pause,#res,#gar')) return;
@@ -4365,8 +4832,11 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   b.blur();
   const d = b.dataset;
+  if (D.click(b)) return;
   if (d.c) pick(d.c);
   else if (d.t) {
+    sheet(null);
+    if (set.track === d.t) return;
     set.track = d.t;
     save();
     busy(toMenu);
@@ -4384,7 +4854,12 @@ document.addEventListener('click', async (e) => {
   else if (d.p) {
     set.plate = d.p;
     redress();
-  } else if (b.id === 'garb') garage('cars');
+  } else if (b.dataset.turn) turn(+b.dataset.turn);
+  else if (b.id === 'tall') openGrid();
+  else if (b.id === 'tcard') sheet('tsheet');
+  else if (b.id === 'setb') sheet('setd');
+  else if (b.classList.contains('shut')) sheet(null);
+  else if (b.id === 'garb') garage('cars');
   else if (b.id === 'gdone') garage(null);
   else if (b.id === 'greset') stock();
   else if (b.id === 'go' || b.id === 'again' || b.id === 'restart') go();
@@ -4401,6 +4876,7 @@ document.addEventListener('click', async (e) => {
   else if (b.id === 'flip' || b.id === 'rm') {
     const im = imported.find((i) => i.spec.id === set.car);
     drop(set.car);
+    loader.forget(set.car);
     if (b.id === 'rm') {
       imported.splice(imported.indexOf(im), 1);
       dbo('readwrite', (s) => s.delete(im.spec.id)).catch(() => {});
@@ -4413,6 +4889,17 @@ document.addEventListener('click', async (e) => {
     }
   }
 });
+$('veil').addEventListener('click', () => sheet(null));
+$('tcls').addEventListener('change', (e) => {
+  G.cls = e.target.value;
+  e.target.blur();
+  const o = browse();
+  if (G.cls && classOf(ratingOf(specOf(set.car))) !== G.cls) {
+    const l = roster().filter((c) => classOf(ratingOf(c)) === G.cls);
+    if (l.length) pick(browseIn(l));
+  } else if (o.length) renderMenu();
+});
+$('lobby').addEventListener('input', D.input);
 // the color well updates the car live; the panel redraws once the picker closes
 $('gar').addEventListener('input', (e) => {
   const k = e.target.dataset?.x;
@@ -4466,6 +4953,7 @@ for (const t of ['dragover', 'drop'])
 })();
 window.__G = {
   G,
+  D,
   ready,
   showLoad,
   set,
@@ -4481,6 +4969,12 @@ window.__G = {
   R,
   cam,
   getCar,
+  loader,
+  grid,
+  allCars,
+  portrait,
+  cache,
+  pick,
   run(n, dt = 1 / 60) {
     for (let i = 0; i < n; i++) {
       step(dt / 2);

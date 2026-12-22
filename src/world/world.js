@@ -523,6 +523,86 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
     this.group.add(grp);
     this.chunks.set(i, grp);
   }
+  // drag strip: walls, a grandstand along the far side, floodlights and trees behind
+  strip({ s0, s1, R, L, Rr }) {
+    const wall = (p) => this.ribbon('conc', p, s0, s1, 20, { c: [0.85, 0.83, 0.8], us: 0.3, vs: 0.1 });
+    wall([
+      [L - 0.5, -0.5],
+      [L - 0.4, 1.05],
+      [L - 0.15, 1.05],
+      [L, 0],
+    ]);
+    wall([
+      [Rr, 0],
+      [Rr + 0.15, 1.05],
+      [Rr + 0.4, 1.05],
+      [Rr + 0.5, -0.5],
+    ]);
+    for (const p of [
+      [-420, L - 0.45],
+      [Rr + 0.45, 420],
+    ])
+      this.ribbon(
+        'ground',
+        [
+          [p[0], -0.06],
+          [p[1], -0.06],
+        ],
+        s0,
+        s1,
+        20,
+      );
+    // painted panels along the wall: they streak past the side camera and show the speed
+    const P = [
+      [0.75, 0.08, 0.06],
+      [0.85, 0.85, 0.82],
+      [0.08, 0.16, 0.42],
+      [0.85, 0.85, 0.82],
+    ];
+    for (let s = s0 + 5, i = 0; s < s1; s += 10, i++)
+      this.box('paint', s, L - 0.08, 0.28, 0.06, 0.5, 6, { c: P[((i + s0 / 200) % 4) | 0] });
+    for (let s = s0 + 20; s < s1; s += 50) {
+      this.rod('metal', this.P(s, L - 3.2, 0), this.P(s, L - 3.2, 13), 0.16, 0.1, 6);
+      this.box('metal', s, L - 3.1, 13, 0.3, 1.1, 3.4, { c: [0.3, 0.3, 0.32] });
+      for (let k = -1; k < 2; k++) this.box('glow', s + k * 1.05, L - 2.93, 13.2, 0.06, 0.7, 0.85, { c: [2.6, 2.4, 2.1] });
+    }
+    const shirts = [
+      [0.7, 0.12, 0.1],
+      [0.85, 0.84, 0.8],
+      [0.12, 0.2, 0.5],
+      [0.08, 0.08, 0.1],
+      [0.8, 0.6, 0.12],
+      [0.2, 0.45, 0.28],
+      [0.45, 0.45, 0.5],
+    ];
+    for (let b = s0 + 2; b < s1; b += 40) {
+      if (b < 230 || b > 730) continue;
+      for (let k = 0; k < 8; k++) {
+        const l = L - 6 - k * 1.05,
+          h = 0.5 + k * 0.55;
+        this.box('conc', b + 18, l, 0, 1.05, h, 35, { c: [0.62, 0.62, 0.64] });
+        for (let s = b + 1.2; s < b + 35; s += 0.85) {
+          if (R() < 0.34) continue;
+          const c = shirts[(R() * shirts.length) | 0],
+            up = R() < 0.2 ? 0.3 : 0;
+          this.box('paint', s + R() * 0.2, l, h, 0.3, 0.62 + up, 0.42, { c });
+          const f = 0.35 + R() * 0.45;
+          this.box('paint', s + R() * 0.1, l, h + 0.64 + up, 0.2, 0.24, 0.2, { c: [f, f * 0.76, f * 0.6] });
+        }
+      }
+      this.box('metal', b + 18, L - 10, 7.6, 11, 0.25, 35, { c: [0.75, 0.75, 0.78] });
+      for (const s of [b + 2, b + 18, b + 34]) this.rod('metal', this.P(s, L - 14.6, 0), this.P(s, L - 14.6, 7.7), 0.14, 0.14, 6);
+    }
+    for (let s = s0 + 3; s < s1; s += 7)
+      for (const [a, z] of [
+        [L - 24, 26],
+        [Rr + 30, 40],
+      ]) {
+        const g = 0.65 + R() * 0.4,
+          ht = 7 + R() * 5;
+        this.tree('leaf', s + R() * 5, a - Math.sign(-a) * R() * z, -0.3, ht * 0.8, ht, [0.75 * g, 0.85 * g, 0.55 * g], R);
+      }
+  }
   midnight({ s0, s1, R, i, L, O, Rr, ol }) {
     const m = MOD(s0, 6000),
       bridge = m >= 1800 && m < 2800,

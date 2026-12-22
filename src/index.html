@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <meta name="build" content="BUILD_ID" />
     <meta charset="utf-8" />
     <title>Kaido Nights</title>
     <meta
       name="claude:search"
-      content="Kaido Nights is a 3D highway racing game played with the keyboard. Pick one of twenty-one cars by category, from street legends to a hypercar, a turbo wagon and convertibles, edit its paint, wheels, wing, stance, number plate and tuning in the garage, switch lanes with A and D through traffic, and race five rivals or cruise for near misses. Third-person, cockpit and hood cameras; sunset bay highway, midnight Tokyo-style expressway and desert canyon."
+      content="Kaido Nights is a 3D highway racing game played with the keyboard. Pick one of fifty-eight cars by category, from street legends to a hypercar, a turbo wagon and convertibles, edit its paint, wheels, wing, stance, number plate and tuning in the garage, switch lanes with A and D through traffic, and race five rivals or cruise for near misses. Third-person, cockpit and hood cameras; sunset bay highway, midnight Tokyo-style expressway and desert canyon."
     />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -81,59 +82,6 @@
           linear-gradient(90deg, rgba(10, 7, 8, 0.78), rgba(10, 7, 8, 0) 34%, rgba(10, 7, 8, 0) 70%, rgba(10, 7, 8, 0.72)),
           linear-gradient(0deg, rgba(10, 7, 8, 0.86), rgba(10, 7, 8, 0) 30%);
       }
-      #brand {
-        position: absolute;
-        left: 72px;
-        top: 54px;
-        font:
-          italic 700 34px 'Saira Condensed',
-          sans-serif;
-      }
-      #info {
-        position: absolute;
-        left: 72px;
-        top: 170px;
-        width: 440px;
-      }
-      #cname {
-        font-size: 76px;
-        white-space: nowrap;
-        margin-bottom: 10px;
-      }
-      #ctag {
-        font-size: 21px;
-        color: #d9d2cc;
-        margin-bottom: 30px;
-      }
-      #stats li {
-        display: grid;
-        grid-template-columns: 108px 1fr 104px;
-        align-items: center;
-        gap: 14px;
-        height: 40px;
-      }
-      #stats i {
-        height: 6px;
-        background: rgba(255, 255, 255, 0.2);
-      }
-      #stats u {
-        display: block;
-        height: 100%;
-        background: #ff3b2f;
-      }
-      #stats b {
-        font-weight: 600;
-        text-align: right;
-      }
-      #stats span {
-        color: #d9d2cc;
-      }
-      #credb {
-        height: 46px;
-        margin-top: 12px;
-        padding: 0 20px;
-        font-size: 18px;
-      }
       #cred > div {
         width: 980px;
         background: #171213;
@@ -169,34 +117,6 @@
       #cred a {
         color: #fff;
         text-decoration: underline;
-      }
-      #garb {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        align-items: center;
-        width: 100%;
-        margin-top: 30px;
-        padding: 16px 20px;
-        border-radius: 8px;
-        background: #f3f1ee;
-        color: #140d0d;
-      }
-      #garb:hover {
-        background: #fff;
-      }
-      #garb b {
-        font:
-          700 32px/1.1 'Saira Condensed',
-          sans-serif;
-      }
-      #garb span {
-        font-size: 17px;
-      }
-      #garb i {
-        grid-row: 1/3;
-        grid-column: 2;
-        font-style: normal;
-        font-weight: 600;
       }
       #pl label {
         display: block;
@@ -254,88 +174,6 @@
         max-width: 100%;
         max-height: 52px;
       }
-      #right {
-        position: absolute;
-        right: 72px;
-        top: 54px;
-        width: 400px;
-      }
-      #tracks {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 10px;
-      }
-      #tracks button {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        justify-content: flex-end;
-        width: 100%;
-        height: 122px;
-        padding: 10px 13px;
-        text-shadow: 0 1px 5px rgba(0, 0, 0, 0.75);
-        border-radius: 8px;
-        opacity: 0.72;
-      }
-      #tracks button:hover {
-        opacity: 0.9;
-      }
-      #tracks .on {
-        opacity: 1;
-        box-shadow: 0 0 0 3px #fff;
-      }
-      #tracks b {
-        font:
-          700 23px/1.1 'Saira Condensed',
-          sans-serif;
-      }
-      #tracks span {
-        font-size: 14px;
-        line-height: 1.2;
-      }
-      .sunset {
-        background: linear-gradient(0deg, #2d211f, #8a4a34 30%, #f09a54 52%, #c79a8a 75%, #55698f);
-      }
-      .midnight {
-        background:
-          radial-gradient(circle at 78% 60%, #f04a3c 0 3px, transparent 4px),
-          radial-gradient(circle at 84% 60%, #f04a3c 0 3px, transparent 4px),
-          linear-gradient(0deg, #1c120b, #4a2c12 24%, #0e1c38 40%, #081026);
-      }
-      .canyon {
-        background: linear-gradient(0deg, #4f3826, #a97f55 42%, #d8c3a2 54%, #6f9fcb);
-      }
-      .gyaku {
-        background: linear-gradient(0deg, #241a22, #5a3038 26%, #e0764e 46%, #7d4f80 68%, #2a3168);
-      }
-      .tropic {
-        background: linear-gradient(0deg, #8f7a50, #1c8d96 34%, #37b4b8 48%, #cfeae6 56%, #3f8fd0);
-      }
-      .touge {
-        background: linear-gradient(0deg, #1d2a22, #3f5a45 30%, #8a7a52 46%, #c9b49a 58%, #7f9bb5);
-      }
-      #modes {
-        display: flex;
-        gap: 12px;
-        margin: 22px 0 12px;
-      }
-      #modes button {
-        flex: 1;
-        height: 54px;
-        border-radius: 8px;
-        background: rgba(0, 0, 0, 0.45);
-        text-align: center;
-        font-weight: 600;
-      }
-      #modes .on {
-        background: #f3f1ee;
-        color: #140d0d;
-      }
-      #best {
-        font-size: 17px;
-        color: #d9d2cc;
-        margin-bottom: 16px;
-      }
       .cta {
         display: block;
         width: 100%;
@@ -372,18 +210,765 @@
         font-weight: 600;
         text-transform: capitalize;
       }
-      #right .opts {
-        margin-top: 16px;
+      /* main menu: glass cards round the parked car. --ac is the colour of the chosen track's sky */
+      #menu {
+        --ac: #ff9a5a;
+      }
+      .glass {
+        --cut: 20px;
+        --line: rgba(255, 255, 255, 0.2);
+        background: linear-gradient(160deg, rgba(30, 20, 26, 0.62), rgba(10, 8, 13, 0.76));
+        backdrop-filter: blur(16px) saturate(1.25);
+        clip-path: polygon(
+          0 0,
+          calc(100% - var(--cut)) 0,
+          100% var(--cut),
+          100% 100%,
+          var(--cut) 100%,
+          0 calc(100% - var(--cut))
+        );
+      }
+      /* its edge: a hairline that follows the two cut corners, lit along the top */
+      .glass::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          linear-gradient(90deg, var(--ac), var(--line) 60%) 0 0 / calc(100% - var(--cut)) 2px,
+          linear-gradient(var(--line), var(--line)) 100% 100% / calc(100% - var(--cut)) 1px,
+          linear-gradient(var(--ac), var(--line) 60%) 0 0 / 2px calc(100% - var(--cut)),
+          linear-gradient(var(--line), var(--line)) 100% 100% / 1px calc(100% - var(--cut)),
+          linear-gradient(45deg, transparent calc(50% - 1px), var(--line) 0 calc(50% + 1px), transparent 0) 100% 0 / var(--cut)
+            var(--cut),
+          linear-gradient(45deg, transparent calc(50% - 1px), var(--line) 0 calc(50% + 1px), transparent 0) 0 100% / var(--cut)
+            var(--cut);
+        background-repeat: no-repeat;
+      }
+      #brand {
+        position: absolute;
+        left: 56px;
+        top: 40px;
+        font:
+          italic 700 80px/1 'Saira Condensed',
+          sans-serif;
+        letter-spacing: -1px;
+        text-transform: uppercase;
+        transform: skewX(-6deg);
+        transform-origin: 0 100%;
+        filter: drop-shadow(0 3px 14px rgba(0, 0, 0, 0.55));
+      }
+      #brand b {
+        font-weight: 700;
+      }
+      #brand i {
+        margin-left: 14px;
+        padding: 0 16px 0 12px;
+        background: var(--ac);
+        color: #140a0c;
+      }
+      #info {
+        position: absolute;
+        left: 56px;
+        top: 160px;
+        width: 480px;
+        padding: 24px 26px 18px;
+        display: grid;
+        grid-template-columns: 62px 1fr auto;
+        gap: 4px 16px;
+        align-items: center;
+      }
+      #crest svg {
+        display: block;
+        width: 62px;
+        height: 70px;
+      }
+      #crest text {
+        font:
+          italic 700 24px 'Saira Condensed',
+          sans-serif;
+        fill: #fff;
+        text-anchor: middle;
+      }
+      #cname {
+        font-size: 46px;
+        white-space: nowrap;
+      }
+      #crank {
+        display: grid;
+        justify-items: center;
+        min-width: 66px;
+        border-radius: 6px;
+        overflow: hidden;
+        background: rgba(0, 0, 0, 0.5);
+      }
+      #crank b {
+        width: 100%;
+        font:
+          700 34px/40px 'Saira Condensed',
+          sans-serif;
+        text-align: center;
+      }
+      #crank span {
+        padding: 0 8px;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 28px;
+        font-variant-numeric: tabular-nums;
+      }
+      #ctag {
+        margin-top: 4px;
+        font-size: 17px;
+        line-height: 1.3;
+        color: #d9d2cc;
+      }
+      #stats {
+        grid-column: 1/4;
+        margin-top: 12px;
+      }
+      #stats li {
+        display: grid;
+        grid-template-columns: 92px 1fr 122px;
+        align-items: center;
+        gap: 14px;
+        height: 36px;
+        font-size: 18px;
+      }
+      #stats i {
+        height: 8px;
+        background: rgba(255, 255, 255, 0.15);
+        transform: skewX(-24deg);
+      }
+      #stats u {
+        display: block;
+        height: 100%;
+        background: linear-gradient(90deg, color-mix(in srgb, var(--ac) 45%, #1a1014), var(--ac));
+        transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      #stats b {
+        font-weight: 600;
+        white-space: nowrap;
+        text-align: right;
+      }
+      #stats span {
+        color: #d9d2cc;
+      }
+      #util {
+        --cut: 14px;
+        position: absolute;
+        right: 56px;
+        top: 40px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 64px;
+        padding: 0 16px 0 24px;
+      }
+      #purse {
+        display: flex;
+        align-items: baseline;
+        gap: 18px;
+        margin-right: 12px;
+        font-size: 17px;
+        color: #d9d2cc;
+      }
+      #purse b {
+        font:
+          700 30px/1 'Saira Condensed',
+          sans-serif;
+        color: #fff;
+      }
+      #util button {
+        height: 46px;
+        padding: 0 14px;
+        border-radius: 6px;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      #util button:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+      #setb svg {
+        display: block;
+        width: 28px;
+        height: 28px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linejoin: round;
+        transition: transform 0.35s;
+      }
+      #setb:hover svg {
+        transform: rotate(60deg);
+      }
+      #right {
+        position: absolute;
+        right: 56px;
+        bottom: 44px;
+        width: 420px;
+        padding: 20px;
+      }
+      #tcard {
+        position: relative;
+        display: block;
+        width: 100%;
+        height: 214px;
+        overflow: hidden;
+        border-radius: 6px;
+        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+      }
+      #tcard img,
+      #tracks img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      #tcard::before,
+      #tracks button::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        background: linear-gradient(0deg, rgba(8, 5, 8, 0.86), rgba(8, 5, 8, 0) 62%);
+      }
+      #tcard:hover img,
+      #tracks button:hover img {
+        transform: scale(1.07);
+      }
+      #tcard > :not(img),
+      #tracks button > :not(img) {
+        position: absolute;
+        z-index: 2;
+        left: 16px;
+      }
+      #tcard b,
+      #tracks b {
+        bottom: 36px;
+        font:
+          700 32px/1 'Saira Condensed',
+          sans-serif;
+      }
+      #tcard span,
+      #tracks span {
+        bottom: 11px;
+        font-size: 16px;
+        line-height: 1.2;
+      }
+      #tcard em,
+      #tracks em {
+        left: auto !important;
+        right: 12px;
+        top: 12px;
+        padding: 4px 12px;
+        border-radius: 4px;
+        background: rgba(10, 8, 12, 0.78);
+        font-style: normal;
+        font-size: 16px;
+        font-weight: 600;
+        text-shadow: none;
+      }
+      #tcard:hover em {
+        background: var(--ac);
+        color: #140a0c;
+      }
+      #tcard:disabled {
+        cursor: default;
+        color: inherit;
+      }
+      #tcard:disabled em {
+        display: none;
+      }
+      #modes {
+        display: flex;
+        gap: 6px;
+        margin: 14px 0 10px;
+        padding: 5px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.42);
+      }
+      #modes button {
+        flex: 1;
+        height: 46px;
+        border-radius: 5px;
+        text-align: center;
+        font-weight: 600;
+        transition: background 0.15s;
+      }
+      #modes button:hover {
+        background: rgba(255, 255, 255, 0.12);
+      }
+      #modes .on,
+      #modes .on:hover {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      #best {
+        margin-bottom: 14px;
+        font-size: 17px;
+        color: #d9d2cc;
+        white-space: nowrap;
+      }
+      .glow {
+        position: relative;
+      }
+      .glow::before {
+        content: '';
+        position: absolute;
+        inset: 4px 10px -2px;
+        background: var(--ac);
+        filter: blur(18px);
+        animation: breathe 2.6s ease-in-out infinite;
+      }
+      @keyframes breathe {
+        0%,
+        100% {
+          opacity: 0.35;
+        }
+        50% {
+          opacity: 0.85;
+        }
+      }
+      #go {
+        position: relative;
+        height: 84px;
+        border-radius: 4px;
+        background: linear-gradient(100deg, #fff -40%, var(--ac) 45%);
+        color: #140a0c;
+        font-style: italic;
+        font-size: 48px;
+        text-transform: uppercase;
+        transition: transform 0.15s;
+      }
+      #go:hover {
+        transform: scale(1.025);
+      }
+      #go:active {
+        transform: scale(0.985);
+      }
+      /* the two panels that open over the menu */
+      #veil {
+        position: absolute;
+        inset: 0;
+        background: rgba(6, 4, 8, 0.5);
+      }
+      .sheet {
+        position: absolute;
+        background: linear-gradient(160deg, rgba(28, 20, 26, 0.9), rgba(10, 8, 13, 0.95));
+      }
+      .sheet header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 22px;
+      }
+      .sheet h2 {
+        font-size: 44px;
+      }
+      .sheet h3 {
+        margin: 26px 0 12px;
+        font-size: 20px;
+        font-weight: 600;
+      }
+      .sheet .shut kbd {
+        margin: 0 0 0 12px;
+      }
+      .sheet .shut {
+        height: 48px;
+        padding: 0 18px;
+        border-radius: 6px;
+        font-size: 18px;
+      }
+      #setd {
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: 520px;
+        padding: 40px 44px;
+        --cut: 0px;
+        animation: slide 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      @keyframes slide {
+        from {
+          transform: translateX(100%);
+        }
+      }
+      #setd .opts button {
+        height: 48px;
+        align-items: center;
+        transition: background 0.15s;
+      }
+      #keys {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 9px 18px;
+        font-size: 18px;
+        color: #d9d2cc;
+      }
+      #keys kbd {
+        margin: 0 5px 0 0;
+      }
+      #tsheet {
+        left: 50%;
+        top: 50%;
+        width: 1290px;
+        padding: 36px 40px 42px;
+        transform: translate(-50%, -50%);
+      }
+      #tracks {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+      }
+      #tracks button {
+        position: relative;
+        height: 222px;
+        overflow: hidden;
+        border-radius: 6px;
+        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+        transition:
+          transform 0.2s,
+          box-shadow 0.2s;
+      }
+      #tracks button:hover {
+        transform: scale(1.035);
+        box-shadow: 0 0 34px var(--tc);
+      }
+      #tracks .on {
+        box-shadow: 0 0 0 3px #fff;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #menu *,
+        #menu *::before {
+          animation: none !important;
+          transition: none !important;
+        }
       }
       /* garage */
       #menu.g #info,
       #menu.g #right,
-      #menu.g #keys,
+      #menu.g #util,
+      #menu.g #tcls,
+      #menu.g #garb,
       #menu.g #brand {
         display: none;
       }
       #menu.g {
         background: linear-gradient(90deg, rgba(10, 7, 8, 0.9) 34%, rgba(10, 7, 8, 0.55) 39%, rgba(10, 7, 8, 0) 48%);
+      }
+      /* under the turntable: step through the cars, see them all, or open the garage */
+      #turn {
+        position: absolute;
+        left: 50%;
+        bottom: 44px;
+        display: grid;
+        justify-items: center;
+        gap: 12px;
+        transform: translateX(-50%);
+        transition: left 0.35s;
+      }
+      .g #turn {
+        left: 1290px;
+      }
+      #turn .bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 84px;
+        padding: 0 22px;
+      }
+      #turn button {
+        height: 60px;
+        padding: 0 16px;
+        border-radius: 6px;
+        font-weight: 600;
+        white-space: nowrap;
+        transition:
+          background 0.15s,
+          transform 0.15s;
+      }
+      #turn button:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+      #turn button:active {
+        transform: scale(0.95);
+      }
+      #turn #tall {
+        width: 330px;
+        text-align: center;
+      }
+      #tname {
+        font:
+          700 34px/1 'Saira Condensed',
+          sans-serif;
+        vertical-align: -3px;
+      }
+      #turn #garb {
+        margin-left: 14px;
+        padding: 0 24px;
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      #turn #garb:hover {
+        background: #fff;
+        transform: scale(1.03);
+      }
+      #garb i {
+        font-style: normal;
+        font-weight: 500;
+      }
+      #tcls {
+        height: 48px;
+        padding: 0 12px;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        border-radius: 6px;
+        background: #17131a;
+        color: #f3f1ee;
+        font:
+          600 18px Saira,
+          sans-serif;
+        cursor: pointer;
+      }
+      #tcls:hover {
+        border-color: var(--ac);
+      }
+      #turn svg {
+        width: 28px;
+        height: 28px;
+        display: block;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      #tload {
+        height: 30px;
+        padding: 2px 16px;
+        border-radius: 15px;
+        background: rgba(10, 9, 11, 0.72);
+        font-size: 18px;
+        white-space: nowrap;
+      }
+      #tload:empty {
+        visibility: hidden;
+      }
+      #tload.on::before {
+        content: '';
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        margin-right: 10px;
+        border: 3px solid rgba(255, 255, 255, 0.3);
+        border-top-color: #fff;
+        border-radius: 50%;
+        vertical-align: -2px;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(1turn);
+        }
+      }
+      /* every car at a glance: only the tiles in view exist */
+      #all {
+        position: absolute;
+        inset: 0;
+        padding: 44px 74px 0;
+        background: #121114;
+        color-scheme: dark;
+        z-index: 5;
+      }
+      #all header {
+        display: grid;
+        grid-template-columns: auto 1fr 460px 150px;
+        gap: 24px;
+        align-items: center;
+      }
+      #all h2 {
+        margin: 0;
+        font-size: 60px;
+      }
+      #all .gnum {
+        padding-top: 16px;
+        font-size: 21px;
+        color: #d9d2cc;
+      }
+      #all input,
+      #all select {
+        height: 60px;
+        padding: 0 20px;
+        border: 0;
+        border-radius: 8px;
+        background: #2a282c;
+        color: #f3f1ee;
+        font: inherit;
+        font-size: 21px;
+      }
+      #all input::placeholder {
+        color: #b9b2ac;
+      }
+      #all .gclose kbd {
+        margin: 0 0 0 10px;
+      }
+      #all .gbar {
+        display: flex;
+        gap: 16px;
+        margin: 22px 0 24px;
+      }
+      #all .gcls,
+      #all .gsort {
+        display: flex;
+        gap: 6px;
+      }
+      #all .gsort {
+        margin-left: auto;
+      }
+      #all .gcls button,
+      #all .gsort button {
+        height: 60px;
+        padding: 0 20px;
+        border-radius: 8px;
+        background: #2a282c;
+        font-size: 21px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      #all .gcls button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 14px 0 10px;
+      }
+      #all .gcls b {
+        width: 40px;
+        height: 40px;
+        border-radius: 6px;
+        background: var(--c);
+        color: #fff;
+        font:
+          700 28px/40px 'Saira Condensed',
+          sans-serif;
+        text-align: center;
+      }
+      #all .gcls i {
+        font-style: normal;
+        color: #d9d2cc;
+      }
+      #all .gcls button.on,
+      #all .gsort button.on {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      #all .gcls .on i {
+        color: #140d0d;
+      }
+      #all .gsort .on i {
+        display: inline-block;
+        margin: 0 0 3px 10px;
+        border: 7px solid transparent;
+        border-top-color: currentColor;
+        border-bottom-width: 0;
+      }
+      #all .gsort .on i.up {
+        border-top-width: 0;
+        border-bottom: 7px solid currentColor;
+      }
+      #all .glist {
+        position: relative;
+        height: 812px;
+        margin: 0 -26px 0 -6px;
+        padding: 6px 0 0 6px;
+        overflow-y: scroll;
+        overscroll-behavior: contain;
+        contain: strict;
+      }
+      #all .gpad {
+        position: relative;
+        margin-bottom: 40px;
+      }
+      #all .gt {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 284px;
+        height: 212px;
+        border-radius: 8px;
+        overflow: hidden;
+        background: linear-gradient(#3a373d, #232126);
+        text-align: left;
+        contain: strict;
+      }
+      #all .gt:hover {
+        background: linear-gradient(#4b474f, #2d2a31);
+      }
+      #all .gt.cur {
+        box-shadow: inset 0 0 0 3px #fff;
+      }
+      #all .gt.on {
+        box-shadow: inset 0 0 0 4px #e5231a;
+      }
+      #all .gt img {
+        position: absolute;
+        left: 0;
+        top: 4px;
+        width: 284px;
+        height: 150px;
+      }
+      #all .gt em {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+        width: 34px;
+        height: 34px;
+        border-radius: 6px;
+        color: #fff;
+        font:
+          700 24px/34px 'Saira Condensed',
+          sans-serif;
+        text-align: center;
+      }
+      #all .gt b {
+        position: absolute;
+        left: 14px;
+        right: 84px;
+        bottom: 32px;
+        overflow: hidden;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 26px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      #all .gt span {
+        position: absolute;
+        left: 14px;
+        bottom: 10px;
+        font-size: 17px;
+        line-height: 22px;
+        color: #d9d2cc;
+      }
+      #all .gt strong {
+        position: absolute;
+        right: 14px;
+        bottom: 10px;
+        font:
+          700 38px/42px 'Saira Condensed',
+          sans-serif;
+      }
+      #all .gnone {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 480px;
+        text-align: center;
+        font-size: 24px;
+      }
+      #all .gnone button {
+        width: 220px;
+        margin: 20px auto 0;
       }
       #gar {
         position: absolute;
@@ -555,7 +1140,8 @@
         margin-right: 8px;
         vertical-align: -1px;
       }
-      .rims svg {
+      .rims svg,
+      .rims img {
         display: block;
         width: 74px;
         height: 74px;
@@ -612,7 +1198,7 @@
       }
       #gstats li {
         display: grid;
-        grid-template-columns: 108px 1fr 104px;
+        grid-template-columns: 108px 1fr 132px;
         align-items: center;
         gap: 14px;
         height: 31px;
@@ -633,13 +1219,6 @@
         text-align: right;
       }
       #gstats span {
-        color: #d9d2cc;
-      }
-      #keys {
-        position: absolute;
-        left: 78px;
-        bottom: 26px;
-        font-size: 17px;
         color: #d9d2cc;
       }
       kbd {
@@ -854,6 +1433,1152 @@
         font-style: normal;
         color: #6cc4ff;
       }
+      /* drag mode */
+      #lobby {
+        --ac: #ff9a4a;
+        background: linear-gradient(90deg, rgba(10, 7, 8, 0.7) 30%, rgba(10, 7, 8, 0) 56%);
+      }
+      #lobp {
+        position: absolute;
+        left: 40px;
+        top: 32px;
+        bottom: 32px;
+        width: 800px;
+        padding: 28px 30px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      #lobp header {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        align-items: center;
+        gap: 26px;
+      }
+      #lobp h1 {
+        font-size: 54px;
+        white-space: nowrap;
+      }
+      #lrate {
+        display: flex;
+        border-radius: 6px;
+        overflow: hidden;
+        background: rgba(0, 0, 0, 0.5);
+      }
+      #lrate b {
+        padding: 0 12px;
+        font:
+          700 32px/46px 'Saira Condensed',
+          sans-serif;
+      }
+      #lmoney {
+        grid-row: 1;
+        grid-column: 3;
+        text-align: right;
+      }
+      #lcash {
+        display: block;
+        font:
+          700 42px/1 'Saira Condensed',
+          sans-serif;
+        color: #8be9a8;
+      }
+      #lmoney span {
+        font-size: 16px;
+        color: #d9d2cc;
+      }
+      /* player level */
+      .xp {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 17px;
+      }
+      .xp[hidden] {
+        display: none;
+      }
+      .xp b {
+        font-weight: 600;
+      }
+      .xp i {
+        flex: 1;
+        height: 6px;
+        border-radius: 3px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.18);
+      }
+      .xp u {
+        display: block;
+        height: 100%;
+        background: #8be9a8;
+      }
+      .xp em {
+        color: #8be9a8;
+        font-style: normal;
+        font-weight: 600;
+      }
+      /* the stake */
+      .lbet {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        align-items: center;
+        gap: 14px 24px;
+        margin: 18px 0;
+        padding: 18px 20px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.38);
+      }
+      .lbet .seg {
+        display: flex;
+        padding: 4px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.09);
+      }
+      .lbet .seg button {
+        height: 44px;
+        padding: 0 18px;
+        border-radius: 6px;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .lbet .seg .on {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      .lbet > .lsub {
+        margin: 0;
+      }
+      #lbo,
+      .lbet input,
+      .lbet .chips {
+        grid-column: 1/3;
+      }
+      .amount {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 14px;
+      }
+      .amount b {
+        min-width: 170px;
+        font:
+          700 56px/1 'Saira Condensed',
+          sans-serif;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      .amount button {
+        width: 48px;
+        height: 48px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        font-size: 30px;
+        line-height: 1;
+        text-align: center;
+      }
+      .amount button:hover {
+        background: rgba(255, 255, 255, 0.26);
+      }
+      .lbet input {
+        width: 100%;
+        height: 26px;
+        accent-color: var(--ac);
+      }
+      #lb .lbet .chips {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        margin: 0;
+      }
+      #lb .lbet .chips button {
+        height: auto;
+        padding: 7px 0;
+        text-align: center;
+        line-height: 1.25;
+      }
+      .lbet small {
+        display: block;
+        font-size: 16px;
+        font-weight: 400;
+      }
+      /* one class up */
+      .lup {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 6px 18px;
+        padding: 14px 18px;
+        margin-bottom: 16px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.12);
+      }
+      .lup > div {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+      .lup p {
+        margin: 0 0 0 6px;
+        min-width: 0;
+      }
+      .lup b,
+      .lup span {
+        display: block;
+      }
+      .lup b {
+        font-size: 21px;
+      }
+      .lup span,
+      .lup small {
+        font-size: 16px;
+        color: #d9d2cc;
+      }
+      .lup small {
+        grid-column: 2;
+        text-align: right;
+      }
+      .lup svg {
+        flex: none;
+        width: 24px;
+        height: 24px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.4;
+      }
+      .cls {
+        flex: none;
+        display: grid;
+        place-items: center;
+        min-width: 58px;
+        padding: 5px 8px;
+        border-radius: 6px;
+        color: #140d0d;
+        font:
+          800 28px/1 'Saira Condensed',
+          sans-serif;
+      }
+      .cls i {
+        font: 600 15px/1.2 Saira, sans-serif;
+      }
+      /* the showroom */
+      .lshop {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      #lb .lshop .chips {
+        flex: 1;
+        margin: 0;
+        flex-wrap: nowrap;
+      }
+      #lb .lshop .chips button {
+        min-width: 46px;
+        padding: 0 12px;
+        text-align: center;
+      }
+      .lshop .tick,
+      .lshop select {
+        height: 44px;
+        padding: 0 14px;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        border-radius: 6px;
+        background: #17131a;
+        color: #f3f1ee;
+        font:
+          600 17px Saira,
+          sans-serif;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .lshop .tick.on {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      .lcars {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+      }
+      .lcars button {
+        position: relative;
+        display: grid;
+        padding: 8px 14px 12px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.08);
+        transition: background 0.15s;
+      }
+      .lcars button:hover {
+        background: rgba(255, 255, 255, 0.17);
+      }
+      .lcars .on {
+        box-shadow: inset 0 0 0 3px var(--ac);
+      }
+      .lcars img {
+        width: 100%;
+        height: 106px;
+        margin-top: 20px;
+        object-fit: contain;
+        transition: transform 0.2s;
+      }
+      .lcars button:hover img {
+        transform: scale(1.06);
+      }
+      .lcars em {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+        padding-left: 8px;
+        border-radius: 4px;
+        overflow: hidden;
+        font:
+          700 18px/26px 'Saira Condensed',
+          sans-serif;
+      }
+      .lcars em i {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 0 8px;
+        background: rgba(0, 0, 0, 0.72);
+        font-style: normal;
+      }
+      .lcars u {
+        position: absolute;
+        right: 10px;
+        top: 10px;
+        padding: 0 9px;
+        border-radius: 4px;
+        background: #8be9a8;
+        color: #08210f;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 26px;
+        text-decoration: none;
+      }
+      .lcars .mine {
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+      }
+      .lcars b {
+        font-size: 19px;
+        font-weight: 600;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .lcars span {
+        font-size: 16px;
+        color: #d9d2cc;
+      }
+      .lcars strong {
+        margin-top: 4px;
+        font:
+          700 30px/1.1 'Saira Condensed',
+          sans-serif;
+        color: #8be9a8;
+      }
+      .lcars .dear strong {
+        color: #ff9d8f;
+      }
+      .lcars s {
+        margin-left: 10px;
+        font-size: 19px;
+        font-weight: 600;
+        color: #b9b1ac;
+      }
+      #lbuy {
+        position: absolute;
+        left: 880px;
+        right: 40px;
+        bottom: 32px;
+        display: grid;
+        grid-template-columns: 1fr 340px 220px;
+        gap: 34px;
+        padding: 26px 30px;
+      }
+      #lbuy h2 {
+        font-size: 44px;
+        white-space: nowrap;
+      }
+      #lbuy p {
+        margin: 8px 0 16px;
+        font-size: 17px;
+        line-height: 1.3;
+        color: #d9d2cc;
+      }
+      #lbuy li {
+        display: grid;
+        grid-template-columns: 1fr auto 92px;
+        gap: 12px;
+        height: 32px;
+        font-size: 18px;
+      }
+      #lbuy .hd {
+        display: block;
+        color: #d9d2cc;
+      }
+      #lbuy li b {
+        font-weight: 600;
+      }
+      #lbuy li i {
+        font-style: normal;
+        text-align: right;
+      }
+      #lbuy .up {
+        color: #8be9a8;
+      }
+      #lbuy .down {
+        color: #ff9d8f;
+      }
+      #lbuy .pay {
+        display: grid;
+        align-content: end;
+        justify-items: center;
+      }
+      #lbuy .pay b {
+        font:
+          700 50px/1 'Saira Condensed',
+          sans-serif;
+      }
+      #lbuy .pay span {
+        margin: 4px 0 14px;
+        font-size: 17px;
+        color: #d9d2cc;
+        white-space: nowrap;
+      }
+      #lbuy .cta {
+        height: 64px;
+      }
+      #lbuy button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      /* parts being looked at, before they are bought */
+      .lplan {
+        display: grid;
+        gap: 6px;
+        max-height: 250px;
+        overflow-y: auto;
+      }
+      .lplan button {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.1);
+        font-size: 16px;
+        line-height: 1.25;
+      }
+      .lplan button:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .lplan span {
+        grid-row: 2;
+        color: #d9d2cc;
+      }
+      .lplan em {
+        grid-column: 2;
+        grid-row: 1/3;
+        align-self: center;
+        font-style: normal;
+        font-size: 22px;
+      }
+      #lbuy .pay .ghost {
+        width: 100%;
+        height: 46px;
+        margin-bottom: 10px;
+      }
+      #lbuy .cls {
+        display: block;
+        width: auto;
+        height: 24px;
+        min-width: 0;
+        padding: 0 9px;
+        font-size: 18px;
+        line-height: 24px;
+        border-radius: 5px;
+      }
+      .lup .cta {
+        padding: 0 22px;
+        font-size: 24px;
+      }
+      #lbuy > .lsub {
+        grid-column: 1/4;
+        grid-row: 2;
+        margin: 0;
+      }
+      #lstats i {
+        position: relative;
+      }
+      #lstats s {
+        position: absolute;
+        top: 0;
+        height: 100%;
+        background: #8be9a8;
+      }
+      #lstats s.down {
+        background: #ffb84d;
+      }
+      #lb .lparts .plan {
+        box-shadow: inset 0 0 0 3px #8be9a8;
+      }
+      .lparts .short span {
+        color: #ff9d8f;
+      }
+      /* this page is older than the game behind it */
+      #stale {
+        position: fixed;
+        z-index: 60;
+        left: 50%;
+        top: 34px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 14px 16px 14px 24px;
+        font-size: 19px;
+        white-space: nowrap;
+      }
+      #stale[hidden] {
+        display: none;
+      }
+      #stale button {
+        height: 46px;
+        padding: 0 22px;
+        font-size: 22px;
+      }
+      /* rows with a picture of the car */
+      .lriv > .pic {
+        grid-template-columns: 122px 1fr auto 190px;
+        padding: 8px 14px;
+      }
+      .lriv .pic img {
+        grid-row: 1/4;
+        width: 122px;
+        height: 66px;
+        object-fit: contain;
+      }
+      .lriv .pic .up {
+        grid-row: 3;
+        color: #8be9a8;
+      }
+      .lriv .pic strong,
+      .lriv .pic > button {
+        grid-row: 1/4;
+      }
+      .lriv .pic > .sell {
+        grid-row: 4;
+      }
+      .lriv .short {
+        background: rgba(255, 255, 255, 0.18);
+      }
+      #lstats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px 34px;
+      }
+      #lstats li {
+        display: grid;
+        grid-template-columns: 90px 1fr 92px;
+        align-items: center;
+        gap: 12px;
+        height: 32px;
+        font-size: 18px;
+      }
+      #lstats i,
+      .lgears i {
+        height: 6px;
+        background: rgba(255, 255, 255, 0.2);
+      }
+      #lstats u,
+      .lgears u {
+        display: block;
+        height: 100%;
+        background: #ff3b2f;
+      }
+      #lstats b {
+        text-align: right;
+        font-weight: 600;
+      }
+      #ltabs {
+        display: flex;
+        gap: 6px;
+      }
+      #ltabs button {
+        flex: 1;
+        height: 52px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.1);
+        text-align: center;
+        font-weight: 600;
+        font-size: 18px;
+      }
+      #ltabs button:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      #ltabs .on,
+      #ltabs .on:hover {
+        background: #e5231a;
+      }
+      #lb {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 4px 8px 4px 4px;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+      }
+      #lb h3 {
+        font-size: 19px;
+        font-weight: 600;
+        margin: 0 0 10px;
+      }
+      #lb h3 small {
+        margin-left: 12px;
+        font-size: 16px;
+        font-weight: 400;
+        color: #d9d2cc;
+      }
+      #lobp button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .lnote {
+        padding: 12px 16px;
+        margin-bottom: 16px;
+        border-radius: 8px;
+        background: #5a1512;
+      }
+      .lsub {
+        margin-bottom: 16px;
+        font-size: 17px;
+        color: #d9d2cc;
+      }
+      .lrow {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .lriv > div {
+        display: grid;
+        grid-template-columns: 26px 1fr auto 158px;
+        grid-template-rows: auto auto;
+        align-items: center;
+        column-gap: 16px;
+        padding: 10px 14px;
+        margin-bottom: 8px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .lriv .on {
+        box-shadow: inset 0 0 0 2px #fff;
+      }
+      .lriv em {
+        grid-row: 1/3;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.5);
+      }
+      .lriv b {
+        font-size: 21px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .lriv span {
+        grid-column: 2;
+        grid-row: 2;
+        font-size: 16px;
+        color: #d9d2cc;
+      }
+      .lriv strong {
+        grid-column: 3;
+        grid-row: 1/3;
+        font:
+          700 34px 'Saira Condensed',
+          sans-serif;
+      }
+      .lriv button {
+        grid-column: 4;
+        grid-row: 1/3;
+        height: 46px;
+        border-radius: 8px;
+        background: #e5231a;
+        text-align: center;
+        font-weight: 600;
+        font-size: 18px;
+      }
+      .lriv button:not(:disabled):hover {
+        background: #ff3b2f;
+      }
+      .lriv .sell {
+        grid-row: 3;
+        grid-column: 4;
+        height: 34px;
+        margin-top: 8px;
+        background: rgba(255, 255, 255, 0.14);
+        font-size: 16px;
+      }
+      .lparts {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-bottom: 18px;
+      }
+      .lparts button {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-content: space-between;
+        min-height: 82px;
+        row-gap: 6px;
+        padding: 9px 12px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.09);
+        font-size: 16px;
+      }
+      .lparts button:not(:disabled):hover {
+        background: rgba(255, 255, 255, 0.18);
+      }
+      .lparts .on {
+        box-shadow: inset 0 0 0 3px #fff;
+      }
+      .lparts b {
+        grid-column: 1/3;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .lparts small {
+        grid-column: 1/3;
+        font-size: 16px;
+        line-height: 1.2;
+        color: #d9d2cc;
+      }
+      .lparts i {
+        font-style: normal;
+        color: #7fe6a0;
+      }
+      .lparts i.over {
+        color: #ffb84d;
+      }
+      .lsl {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        align-items: center;
+        gap: 4px 16px;
+        margin-bottom: 18px;
+        font-size: 16px;
+        color: #d9d2cc;
+      }
+      .lsl b {
+        grid-column: 1/3;
+        font-size: 19px;
+        font-weight: 600;
+        color: #fff;
+      }
+      .lsl i {
+        grid-row: 1;
+        grid-column: 3;
+        font-style: normal;
+        font-weight: 600;
+        color: #fff;
+      }
+      .lsl input {
+        grid-row: 2;
+        grid-column: 1/4;
+        width: 100%;
+        height: 26px;
+        accent-color: #ff3b2f;
+      }
+      .lsl span + input + span {
+        grid-column: 2/4;
+        text-align: right;
+      }
+      .lgears {
+        margin-bottom: 16px;
+      }
+      .lgears li {
+        display: grid;
+        grid-template-columns: 20px 1fr 100px;
+        align-items: center;
+        gap: 14px;
+        height: 32px;
+      }
+      .lgears span {
+        text-align: right;
+      }
+      #drag {
+        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+        touch-action: none;
+      }
+      #dtop {
+        position: absolute;
+        left: 460px;
+        top: 40px;
+        width: 1000px;
+      }
+      #dbar {
+        position: relative;
+        height: 16px;
+        border-radius: 8px;
+        background: rgba(10, 9, 11, 0.72);
+        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.22);
+      }
+      #dbar i {
+        position: absolute;
+        top: 0;
+        width: 2px;
+        height: 16px;
+        background: rgba(255, 255, 255, 0.6);
+      }
+      /* yours runs above the bar, the rival's below it */
+      #dbar u {
+        position: absolute;
+        top: -23px;
+        width: 64px;
+        height: 24px;
+        margin-left: -58px;
+      }
+      #dbar #dp2 {
+        top: 15px;
+      }
+      #dbar svg {
+        display: block;
+        overflow: visible;
+        fill: #f0281e;
+        stroke: #fff;
+        stroke-width: 1.6;
+      }
+      #dbar #dp2 svg {
+        fill: #17181c;
+      }
+      #dgap {
+        width: max-content;
+        margin: 32px auto 0;
+        padding: 2px 20px 4px;
+        border-radius: 22px;
+        background: rgba(10, 9, 11, 0.72);
+        text-align: center;
+        font:
+          700 34px 'Saira Condensed',
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      #dgap:empty {
+        visibility: hidden;
+      }
+      #dgap.good {
+        color: #4dff86;
+      }
+      #dgap.bad {
+        color: #ff6f61;
+      }
+      #dleft,
+      #dright {
+        position: absolute;
+        top: 32px;
+        padding: 14px 24px 16px;
+        border-radius: 18px;
+        background: rgba(10, 9, 11, 0.72);
+        font-size: 24px;
+      }
+      #dleft {
+        left: 60px;
+      }
+      #dright {
+        right: 60px;
+        max-width: 370px;
+        text-align: right;
+      }
+      #dtime,
+      #dstake {
+        font:
+          700 74px/1 'Saira Condensed',
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      #dstake {
+        font-size: 48px;
+      }
+      #dtree {
+        position: absolute;
+        left: 50%;
+        top: 118px;
+        width: 420px;
+        margin-left: -210px;
+        padding: 14px 20px;
+        display: flex;
+        justify-content: space-between;
+        border-radius: 45px;
+        background: rgba(10, 9, 11, 0.78);
+      }
+      #dtree,
+      #dgas,
+      #dgo,
+      #dnos {
+        transition:
+          opacity 0.4s,
+          transform 0.09s,
+          visibility 0.4s;
+      }
+      #drag.off #dtree {
+        opacity: 0;
+        visibility: hidden;
+      }
+      #dtree i {
+        width: 62px;
+        height: 62px;
+        border-radius: 50%;
+        background: #3a2a10;
+      }
+      #dtree .g {
+        background: #0f331b;
+      }
+      #dtree .r {
+        background: #3a1210;
+      }
+      #dtree .lit {
+        background: #ffad1f;
+        box-shadow: 0 0 34px #ffad1f;
+      }
+      #dtree .g.lit {
+        background: #2dff6c;
+        box-shadow: 0 0 44px #2dff6c;
+      }
+      #dtree .r.lit {
+        background: #ff2a1f;
+        box-shadow: 0 0 44px #ff2a1f;
+      }
+      #dmsg {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 226px;
+        text-align: center;
+        opacity: 0;
+        font:
+          700 58px/1 'Saira Condensed',
+          sans-serif;
+      }
+      #dmsg small {
+        display: block;
+        margin-top: 8px;
+        font-size: 30px;
+        font-weight: 600;
+        color: #fff;
+      }
+      #dmsg.stay {
+        opacity: 1;
+      }
+      #dmsg.go {
+        animation: b 1.1s both;
+      }
+      #dmsg.good {
+        color: #4dff86;
+      }
+      #dmsg.bad {
+        color: #ff6f61;
+      }
+      #dmsg.blue {
+        color: #6cc4ff;
+      }
+      #dtach {
+        position: absolute;
+        left: 50%;
+        bottom: -22px;
+        width: 480px;
+        height: 420px;
+        margin-left: -240px;
+      }
+      .dpad {
+        position: absolute;
+        bottom: 54px;
+        display: flex;
+        gap: 18px;
+        align-items: flex-end;
+      }
+      .dpad.l {
+        left: 60px;
+      }
+      .dpad.r {
+        right: 60px;
+      }
+      .dpad button {
+        width: 176px;
+        height: 130px;
+        border-radius: 14px;
+        background: rgba(10, 9, 11, 0.7);
+        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+        text-align: center;
+        font:
+          700 36px/1.1 'Saira Condensed',
+          sans-serif;
+        touch-action: none;
+      }
+      .dpad button:hover {
+        background: rgba(50, 44, 48, 0.8);
+      }
+      .dpad kbd {
+        display: block;
+        margin: 8px auto 0;
+        width: max-content;
+        font:
+          500 18px Saira,
+          sans-serif;
+        color: #d9d2cc;
+      }
+      .dpad #dgo {
+        width: 230px;
+        background: #e5231a;
+      }
+      .dpad #dgo.held {
+        background: #c98a00;
+      }
+      /* the nitrous takes the place of the launch controls once the car is away */
+      .dpad #dnos {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 260px;
+        background: #0f68ad;
+        opacity: 0;
+        visibility: hidden;
+      }
+      .away .dpad #dnos {
+        opacity: 1;
+        visibility: visible;
+      }
+      .away .dpad #dgas,
+      .away .dpad #dgo {
+        opacity: 0;
+        visibility: hidden;
+      }
+      .dpad #dnos i {
+        display: block;
+        height: 8px;
+        margin: 10px 22px 0;
+        border-radius: 4px;
+        overflow: hidden;
+        background: rgba(0, 0, 0, 0.45);
+      }
+      .dpad #dnos u {
+        display: block;
+        height: 100%;
+        background: #8fd6ff;
+        transform-origin: left;
+      }
+      .away .dpad #dnos.locked {
+        opacity: 0.45;
+      }
+      .dpad #dnos.live {
+        background: #1d9bff;
+        box-shadow:
+          inset 0 0 0 3px #d6f0ff,
+          0 0 40px rgba(40, 150, 255, 0.8);
+      }
+      .away .dpad #dnos.done {
+        opacity: 0;
+        visibility: hidden;
+      }
+      .dpad button {
+        transition:
+          transform 0.09s,
+          background 0.12s;
+      }
+      .dpad button.on {
+        transform: scale(0.88);
+        background: #f3f1ee;
+        color: #141316;
+        text-shadow: none;
+      }
+      .dpad button.on kbd {
+        color: #141316;
+      }
+      #slipres > div {
+        width: 860px;
+      }
+      #slipres h2 {
+        margin-bottom: 8px;
+      }
+      #slipres p {
+        font-size: 22px;
+        color: #e4ded9;
+      }
+      #sskill {
+        margin: 6px 0 0;
+        font-size: 18px;
+        color: #8be9a8;
+      }
+      #sskill:empty {
+        display: none;
+      }
+      #dmsg small {
+        margin-left: 14px;
+        font-size: 0.6em;
+      }
+      #slipres #spaid {
+        margin: 6px 0 22px;
+        font:
+          700 40px 'Saira Condensed',
+          sans-serif;
+        color: #fff;
+      }
+      #slip2 {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 14px;
+      }
+      #slip2 th,
+      #slip2 td {
+        padding: 10px 14px;
+        text-align: right;
+        font-size: 24px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+      }
+      #slip2 th {
+        text-align: left;
+        color: #d9d2cc;
+      }
+      #slip2 .who td {
+        padding-bottom: 16px;
+        font-size: 30px;
+        font-weight: 700;
+        vertical-align: bottom;
+      }
+      #slip2 .who small {
+        display: block;
+        font-size: 19px;
+        font-weight: 500;
+        color: #d9d2cc;
+      }
+      #slip2 .who em {
+        display: block;
+        width: max-content;
+        margin: 0 0 6px auto;
+        padding: 1px 12px 2px;
+        border-radius: 13px;
+        background: #4dff86;
+        color: #0c1a10;
+        font-size: 18px;
+        font-style: normal;
+      }
+      #slip2 .w {
+        color: #4dff86;
+        font-weight: 600;
+      }
+      #slipres .row {
+        grid-template-columns: 1.4fr 1.2fr 1fr;
+      }
+      #slipres .row > * {
+        height: 72px;
+      }
+      #plose {
+        margin: -12px 0 20px;
+        color: #ffb4a8;
+      }
       /* panels */
       .panel {
         background: rgba(8, 5, 6, 0.66);
@@ -1008,16 +2733,31 @@
     </style>
   </head>
   <body>
+    <div id="stale" class="glass" hidden><span>This page is out of date.</span><button class="cta" id="renew">Load the new version</button></div>
     <canvas id="gl"></canvas>
     <div id="stage">
       <section id="menu" hidden>
-        <div id="brand">Kaido Nights</div>
-        <div id="info">
-          <h1 id="cname"></h1>
-          <p id="ctag"></p>
+        <div id="brand" role="img" aria-label="Kaido Nights"><b>Kaido</b><i>Nights</i></div>
+        <div id="info" class="glass">
+          <div id="crest"></div>
+          <div class="who">
+            <h1 id="cname"></h1>
+            <p id="ctag"></p>
+          </div>
+          <div id="crank"></div>
           <ul id="stats"></ul>
-          <button id="garb"><b>Garage</b><span>Choose a car and edit it</span><i id="garc"></i></button>
-          <button class="ghost" id="credb">Credits</button>
+        </div>
+        <div id="util" class="glass">
+          <div id="purse"></div>
+          <button id="setb" aria-label="Settings" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.2" />
+              <path
+                d="M10.4 2.8h3.2l.5 2.6 1.8.8 2.2-1.5 2.3 2.3-1.5 2.2.8 1.8 2.6.5v3.2l-2.6.5-.8 1.8 1.5 2.2-2.3 2.3-2.2-1.5-1.8.8-.5 2.6h-3.2l-.5-2.6-1.8-.8-2.2 1.5-2.3-2.3 1.5-2.2-.8-1.8-2.6-.5v-3.2l2.6-.5.8-1.8-1.5-2.2 2.3-2.3 2.2 1.5 1.8-.8z"
+                transform="translate(1.3 1.3) scale(.89)"
+              />
+            </svg></button
+          ><button id="credb">Credits</button>
         </div>
         <div id="gar" hidden>
           <header>
@@ -1037,18 +2777,94 @@
             <ul id="gstats"></ul>
           </footer>
         </div>
-        <div id="right">
-          <div id="tracks"></div>
-          <div id="modes"><button data-m="race">Race</button><button data-m="cruise">Cruise</button></div>
-          <p id="best"></p>
-          <button class="cta" id="go">Start</button>
-          <div class="opts"></div>
+        <div id="turn">
+          <p id="tload" role="status"></p>
+          <div class="bar glass">
+            <button data-turn="-1" aria-label="Previous car">
+              <svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8" /></svg>
+            </button>
+            <select id="tcls" aria-label="Class"></select>
+            <button id="tall" aria-label="See all cars"><b id="tname"></b><kbd>V</kbd></button>
+            <button data-turn="1" aria-label="Next car">
+              <svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8" /></svg>
+            </button>
+            <button id="garb">Garage &amp; Tuning <i id="garc"></i></button>
+          </div>
         </div>
-        <p id="keys">
-          <kbd>W</kbd>gas<kbd>S</kbd>brake<kbd>A</kbd><kbd style="margin-left: 0">D</kbd>change lane<kbd>Space</kbd>nitrous and
-          slingshot<kbd>Shift</kbd>gear up<kbd>Ctrl</kbd>gear down<kbd>E</kbd>horn and flash<kbd>C</kbd>camera<kbd>Mouse drag</kbd
-          >look around<kbd>R</kbd>look back<kbd>H</kbd>hide display<kbd>F</kbd>full screen<kbd>Esc</kbd>pause
-        </p>
+        <div id="right" class="glass">
+          <button id="tcard"><img alt="" /><b></b><span></span><em>Change track</em></button>
+          <div id="modes">
+            <button data-m="race">Race</button><button data-m="cruise">Cruise</button><button data-m="drag">Drag</button>
+          </div>
+          <p id="best"></p>
+          <div class="glow"><button class="cta" id="go">Start</button></div>
+        </div>
+        <div id="veil" hidden></div>
+        <div id="tsheet" class="glass sheet" role="dialog" aria-label="Change track" hidden>
+          <header>
+            <h2>Change track</h2>
+            <button class="ghost shut">Close<kbd>Esc</kbd></button>
+          </header>
+          <div id="tracks"></div>
+        </div>
+        <div id="setd" class="glass sheet" role="dialog" aria-label="Settings" hidden>
+          <header>
+            <h2>Settings</h2>
+            <button class="ghost shut">Close<kbd>Esc</kbd></button>
+          </header>
+          <div class="opts"></div>
+          <h3>Controls</h3>
+          <dl id="keys">
+            <dt><kbd>W</kbd><kbd>S</kbd></dt>
+            <dd>Gas and brake</dd>
+            <dt><kbd>A</kbd><kbd>D</kbd></dt>
+            <dd>Change lane</dd>
+            <dt><kbd>Space</kbd></dt>
+            <dd>Nitrous and slingshot</dd>
+            <dt><kbd>Shift</kbd><kbd>Ctrl</kbd></dt>
+            <dd>Gear up and down</dd>
+            <dt><kbd>E</kbd></dt>
+            <dd>Horn and flash</dd>
+            <dt><kbd>C</kbd></dt>
+            <dd>Camera</dd>
+            <dt><kbd>R</kbd></dt>
+            <dd>Look back</dd>
+            <dt><kbd>Mouse drag</kbd></dt>
+            <dd>Look around</dd>
+            <dt><kbd>H</kbd></dt>
+            <dd>Hide display</dd>
+            <dt><kbd>F</kbd></dt>
+            <dd>Full screen</dd>
+            <dt><kbd>Esc</kbd></dt>
+            <dd>Pause</dd>
+          </dl>
+        </div>
+      </section>
+      <section id="all" hidden>
+        <header>
+          <h2>All cars</h2>
+          <span class="gnum"></span>
+          <input
+            class="gtext"
+            type="search"
+            placeholder="Search by name"
+            aria-label="Search by name"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button class="ghost gclose">Close<kbd>Esc</kbd></button>
+        </header>
+        <div class="gbar">
+          <div class="gcls" role="group" aria-label="Class"></div>
+          <select class="grange" aria-label="Rating"></select>
+          <select class="gcat" aria-label="Type"></select>
+          <div class="gsort" role="group" aria-label="Sort by"></div>
+        </div>
+        <div class="glist"><div class="gpad"></div></div>
+        <div class="gnone" hidden>
+          <p>No car matches these filters.</p>
+          <button class="ghost greset">Clear filters</button>
+        </div>
       </section>
       <section id="hud" hidden>
         <canvas id="map" width="230" height="330"></canvas>
@@ -1068,6 +2884,7 @@
       <section id="pause" class="panel" hidden>
         <div>
           <h2>Paused</h2>
+          <p id="plose" hidden>Leaving now counts as a loss, and you lose the stake.</p>
           <button class="cta" id="resume">Resume</button>
           <div class="row">
             <button class="ghost" id="restart">Restart</button><button class="ghost garage">Main menu</button>
@@ -1081,6 +2898,80 @@
           <ol id="rl"></ol>
           <ul id="rs"></ul>
           <div class="row"><button class="cta" id="again">Go again</button><button class="ghost garage">Main menu</button></div>
+        </div>
+      </section>
+      <section id="lobby" hidden>
+        <div id="lobp" class="glass">
+          <header>
+            <h1 id="ln"></h1>
+            <div id="lrate"><b id="lcls"></b><b id="lpi"></b></div>
+            <div id="lmoney"><b id="lcash"></b><span id="lrec"></span></div>
+          </header>
+          <div id="llv" class="xp"></div>
+          <ul id="lstats"></ul>
+          <div id="ltabs"></div>
+          <div id="lb"></div>
+          <button class="ghost" data-da="menu">Main menu</button>
+        </div>
+        <div id="lbuy" class="glass" hidden></div>
+      </section>
+      <section id="drag" hidden>
+        <div id="dtop">
+          <div id="dbar">
+            <i style="left: 24.85%"></i><i style="left: 49.7%"></i><i style="left: 74.56%"></i
+            ><u id="dp2"
+              ><svg viewBox="0 0 64 24">
+                <path
+                  d="M2 17c0-5 2-7 9-8l9-1c5-5 9-6 16-6 6 0 10 2 15 6 7 1 11 3 11 8v3h-5a6 6 0 0 0-12 0H20a6 6 0 0 0-12 0H2z"
+                />
+                <circle cx="14" cy="19" r="4.4" />
+                <circle cx="51" cy="19" r="4.4" /></svg></u
+            ><u id="dp1"
+              ><svg viewBox="0 0 64 24">
+                <path
+                  d="M2 17c0-5 2-7 9-8l9-1c5-5 9-6 16-6 6 0 10 2 15 6 7 1 11 3 11 8v3h-5a6 6 0 0 0-12 0H20a6 6 0 0 0-12 0H2z"
+                />
+                <circle cx="14" cy="19" r="4.4" />
+                <circle cx="51" cy="19" r="4.4" /></svg
+            ></u>
+          </div>
+          <div id="dgap"></div>
+        </div>
+        <div id="dleft">
+          <div id="dtime"></div>
+          <div id="drt"></div>
+        </div>
+        <div id="dright">
+          <div id="dstake"></div>
+          <div id="dfoe"></div>
+        </div>
+        <div id="dtree"><i></i><i></i><i></i><i class="g"></i><i class="r"></i></div>
+        <div id="dmsg"></div>
+        <canvas id="dtach" width="640" height="560"></canvas>
+        <div class="dpad l">
+          <button id="dgas">Gas<kbd>W</kbd></button><button id="dgo">Launch<kbd>Space</kbd></button
+          ><button id="dnos">
+            Nitrous<kbd>N or Left Shift</kbd><i><u id="dnosl"></u></i>
+          </button>
+        </div>
+        <div class="dpad r">
+          <button id="ddn">−<kbd>Q</kbd></button><button id="dup">+<kbd>E</kbd></button>
+        </div>
+      </section>
+      <section id="slipres" class="panel" hidden>
+        <div>
+          <h2 id="sres"></h2>
+          <p id="swhy"></p>
+          <p id="spaid"></p>
+          <div id="sxp" class="xp" hidden></div>
+          <p id="sskill"></p>
+          <table id="slip2"></table>
+          <p id="sbest"></p>
+          <div class="row">
+            <button class="cta" id="sagain" data-da="again">Rematch</button
+            ><button class="ghost" data-da="lobby">Return to garage</button
+            ><button class="ghost" data-da="menu">Main menu</button>
+          </div>
         </div>
       </section>
       <section id="cred" class="panel" hidden>

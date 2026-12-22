@@ -22,6 +22,21 @@
 | Small shared helpers | `src/engine/util.js` |
 | Driving, rivals, traffic, horn reactions, cameras, Garage, keys | `src/main.js` |
 | Menus and their styling | `src/index.html` |
+| Main menu: idle camera, exhaust, throttle blip | `src/menu/showroom.js` |
+| Track pictures in the menu | `src/world/shots/` |
+| Garage: loading cars in the background | `src/garage/loader.js` |
+| Garage: classes, filters, search, sorting | `src/garage/filter.js` |
+| Garage: the All Cars grid, and its pictures | `src/garage/grid.js`, `src/garage/thumbs/` |
+| Drag mode: engine, gears, grip, nitrous (no graphics) | `src/drag/physics.js` |
+| Drag mode: lights, false starts, rivals, results (no graphics) | `src/drag/race.js` |
+| Drag mode: parts, ratings | `src/drag/cardata.js` |
+| Drag mode: driven wheels, wheelspin, grip threshold | `src/drag/traction.js` |
+| Drag mode: chase camera | `src/drag/camera.js` |
+| Drag mode: body pitch, smoke, flames, blurred rims | `src/drag/juice.js` |
+| Drag mode: what the cars cost | `src/drag/prices.js` |
+| Drag mode: brackets, stakes, XP, pink slips | `src/drag/lobby.js` |
+| Drag mode: screens and gauges | `src/drag/mode.js` |
+| Tests (`npm test`) | `test/` |
 | Web start page | `index.html` |
 
 Useful words to search in `src/main.js`: `function drive`, `function ai`, `function honk`,
@@ -33,20 +48,24 @@ Useful words to search in `src/main.js`: `function drive`, `function ai`, `funct
 W gas, S brake, A and D change lane, Space nitrous (and the slipstream slingshot, if set to Space),
 Shift gear up, Ctrl (or Q) gear down, E horn and light flash, C camera, R look back, hold a mouse
 button and drag to look around, H hide display, F full screen, G garage, Esc pause.
+In the menu: left and right change car, V opens All Cars, and the gear button holds the settings.
+
+In a drag race: W gas, Space launch, E or Right Shift gear up, Q or Ctrl gear down, N or Left Shift nitrous, C side or chase
+camera, Esc pause. The same controls are buttons on the screen.
 
 ## Rebuild after a change
 
 Needs Node.js. Run `npm install` once, then `npm run build`. It writes two versions:
 
-- `kaido-nights.html`: one file with every car body inside (about 14 MB). Works offline.
-- `dist/index.html` plus `dist/scans/`: a small page that fetches each car body only when it
+- `kaido-nights.html`: one file with every car body inside (about 36 MB). Works offline.
+- `dist/index.html` plus `dist/scans/`, `dist/thumbs/` and `dist/shots/`: a small page that fetches each car body only when it
   is needed, behind a loading screen with a preview of the road. Serve the whole `dist` folder.
 
 ## 3D models
 
 Several car bodies come from Sketchfab models, converted and stripped of badges. Their authors and
 licenses are listed in the game's Credits tab (from the `credit` field in `src/cars/specs.js`).
-Some are licensed for non-commercial use only (CC BY-NC and CC BY-NC-SA). Two use the Sketchfab
+Some are licensed for non-commercial use only (CC BY-NC and CC BY-NC-SA). Four use the Sketchfab
 Standard license, which does not allow redistributing the model in a free download, so check those
 before sharing the game widely.
 

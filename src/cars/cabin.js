@@ -9,9 +9,6 @@ const V3 = THREE.Vector3,
 // a: dash top, b: lower dash / seats / doors, s: thread, t: trim band, w: wheel stripe, l: ambient light (or none)
 const TRIM = {
   raijin: { a: '#222326', b: '#1f2023', s: '#b3191f', t: 'carbon', w: '#a3151b' },
-  sylph: { a: '#232528', b: '#3a3d42', s: '#c8692a', t: 'plastic', w: 0 },
-  zephyr: { a: '#26231f', b: '#6b4226', s: '#b98a5c', t: 'metal', w: 0 },
-  tengu: { a: '#212327', b: '#25282e', s: '#2c62c4', t: 'carbon', w: '#1d4fb8' },
   akuma: { a: '#211f1e', b: '#2b2826', s: '#e0913f', t: 'carbon', w: '#d9822b', l: '#ffa24a', d: '#8a4a1e' },
   vortex: { a: '#202124', b: '#26282b', s: '#d0701c', t: 'carbon', w: '#c8641a', l: '#ff9a48' },
   basalt: { a: '#202225', b: '#5f3f2a', s: '#c09a6c', t: 'metal', w: 0, l: '#ffb070' },
@@ -24,7 +21,6 @@ const TRIM = {
   fulmine: { a: '#1e2024', b: '#25272b', s: '#e04e10', t: 'carbon', w: '#e04e10', l: '#ff6a28' },
   zefiro: { a: '#1e2024', b: '#a3181d', s: '#d8b0a8', t: 'metal', w: '#15181a' },
   kagero: { a: '#1f2124', b: '#2b2e34', s: '#e8541a', t: 'carbon', w: '#e8541a', l: '#ff7a3c' },
-  varg: { a: '#232427', b: '#2c2e32', s: '#d2b44a', t: 'metal', w: 0 },
   solene: { a: '#2a2523', b: '#a5713f', s: '#e0c49a', t: 'metal', w: 0, l: '#ffd9a0' },
   kestrel: { a: '#1c1e21', b: '#232529', s: '#e8b400', t: 'carbon', w: '#e8b400', l: '#ffd24d', d: '#3a3d42' },
   bison: { a: '#1d2025', b: '#24282f', s: '#6f9be0', t: 'carbon', w: '#2f62c8', l: '#4a8cff', d: '#1c3d7c' },
@@ -34,8 +30,9 @@ const TRIM = {
   hibana: { a: '#1e2125', b: '#c6c9ca', s: '#17aebf', t: 'metal', w: '#17aebf', l: '#4fe4f5' },
   hayate: { a: '#222428', b: '#2a2d33', s: '#b8202a', t: 'carbon', w: '#a3151b' },
   tsurugi: { a: '#1d1f22', b: '#761216', s: '#d22a2e', t: 'carbon', w: '#a3151b', l: '#ff4a3c' },
+  tombo: { a: '#1f1d1b', b: '#94683a', s: '#d8b98a', t: 'plastic', w: 0 },
+  hagane: { a: '#1d1f22', b: '#2c2e33', s: '#c8202a', t: 'carbon', w: 0, l: '#ffb48a' },
   masu: { a: '#1d2023', b: '#3a4046', s: '#c5dc2a', t: 'carbon', w: '#c5dc2a', l: '#d8f04a' },
-  suiren: { a: '#1e2022', b: '#a8161c', s: '#c81c22', t: 'plastic', w: '#a8161c' },
 };
 // each category gets its own cabin: display style, wheel, console, vents, ambient light, cupholders
 const CAT_CFG = {
@@ -380,7 +377,7 @@ function pad(out, h, edge = 0.35) {
   return g;
 }
 
-export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
+export function* buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   const cfg = CAT_CFG[c.cabin || c.cat] || CAT_CFG.coupe,
     bare = !!cfg.bare,
     st = cfg.st,
@@ -416,6 +413,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     dashTopMat = isHyper && !bare ? K.carbon : K.top,
     band = isWagon && K.t.t === 'metal' ? K.wood : K[K.t.t] || K.plastic,
     bez = lux || isWagon ? K.metal : K.plastic;
+  yield;
   // the curve toward the driver depends on the car, not on how far the dash was trimmed to clear the doors
   const wrap = (x) => 0.1 * Math.abs(x / (W * 0.83)) ** 3,
     hump = (x) => (fut && !bare ? 0 : 0.024 * Math.exp(-(((x - dx) / 0.25) ** 4))),
@@ -429,6 +427,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     }
     return p;
   };
+  yield;
   // dash: suede/carbon top pad, leather roll, trim band, coloured lower panel, knee bolster
   b.add(
     dashTopMat,
@@ -507,6 +506,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       flat,
     ),
   );
+  yield;
   // light pipe recessed in the seam under the trim band
   if (cfg.led) b.add(K.lum, tube(line(dt - 0.1765, db - 0.0105), 0.0022, 60, 8));
   {
@@ -519,6 +519,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     for (const s of [-1, 1]) K.amb.add([s * 0.2, dt - 0.4, db - 0.02], [s * 0.52, dt - 0.4, db - 0.02], k * 0.75, 0.05);
     K.amb.root = g;
   }
+  yield;
   // defroster slot and passenger airbag seam on the top pad
   {
     const z = lerp(cz, db, 0.34);
@@ -539,6 +540,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       ),
     );
   }
+  yield;
   // vents: framed, with slats and a thumb tab
   const vent = (x) => {
     const z = db + wrap(x) - 0.012,
@@ -636,6 +638,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
         );
       b.add(K.metal, at(new THREE.CylinderGeometry(0.009, 0.011, 0.02, 20), x, y, z + 0.05, Math.PI / 2));
     }
+  yield;
   // screens and instrument housing
   const screens = {},
     plane = (n, pw, ph, x, y, z, rx, ry = 0, bz = K.screen, pd = 0.009) => {
@@ -752,6 +755,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     plane('nav', 0.31, 0.173, -0.065, dt - 0.01, db + 0.04, -0.14, 0.08, K.screen, 0.006);
     plane('aux', 0.26, 0.087, -0.375, dt - 0.09, db + 0.026, -0.1, 0.04, K.screen, 0.004);
   }
+  yield;
   // centre stack and sloping console (category-driven)
   const ky = dt - 0.365,
     kz = db + 0.092;
@@ -914,6 +918,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       b.add(K.metal, at(new THREE.CylinderGeometry(0.012, 0.012, 0.003, 24), gx, gyy + 0.178, gzz + 0.013, 0.1));
     }
   }
+  yield;
   // doors: leather upper, coloured insert, armrest, speaker, pull
   const hy = sh.belt(c.door[1]) - 0.05,
     // door panels stay inside the skin, however far the doors are scalloped
@@ -982,6 +987,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     for (let i = 0; i < (pil ? 0 : 3); i++)
       b.add(K.plastic, rbox(0.022, 0.008, 0.026, 0.003, X(-0.05), hy - 0.268, eye.z - 0.25 + i * 0.036));
   }
+  yield;
   // door tops: close the space between the flat panel and the window line, whatever shape that line has
   for (const s of [-1, 1]) {
     const L2 = c.L / 2,
@@ -1033,6 +1039,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       12,
     );
   }
+  yield;
   // steering wheel
   const wheel = new THREE.Group(),
     q = new Bag(),
@@ -1217,6 +1224,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
       q.add(K.red, at(new THREE.CylinderGeometry(0.0105, 0.0115, 0.01, 26), -0.062, -0.037, 0.006, Math.PI / 2));
   }
   q.add(K.plastic, at(new THREE.CylinderGeometry(0.04, 0.055, 0.17, 28), 0, 0, -0.1, Math.PI / 2));
+  yield;
   // gloved hands at quarter to three, race-suit sleeves
   for (const s of [-1, 1]) {
     const x = s * 0.171,
@@ -1276,7 +1284,9 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
   hold.rotation.x = -0.36;
   hold.add(wheel);
   g.add(hold);
+  yield;
   // frameless mirror on a slim stalk
+  yield;
   // it hangs under the windscreen: the lowest bit of glass above the housing sets the height
   const mz = eye.z - 0.44,
     roofAt = (x, z) => castY(sh.tris, x, z);
@@ -1298,6 +1308,7 @@ export function buildCabin({ c, M, Bag, rbox, K, eye, cz, cy, W, sh }) {
     b.add(K.plastic, at(new THREE.CylinderGeometry(0.007, 0.01, h, 14), 0.02, my + 0.02 + h / 2, mz - 0.025, 0.12));
   }
   b.meshes(g, false);
+  yield;
   // where a stored body closes in ahead of the doors, their panels end there instead of reaching through it
   if (sh.skin) {
     let zf = eye.z - 0.92;

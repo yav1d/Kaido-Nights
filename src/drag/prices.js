@@ -1,0 +1,94 @@
+/* What cars cost at the dealer. VALUE is the market value of each car's closest real counterpart plus about a quarter,
+   in thousands of dollars. balance() then keeps the list fair: a car never costs more than one of a higher class,
+   unless it can be built into something better than that car.                                                       */
+export const VALUE = {
+  // hot hatches, wagons, sedans
+  koma: 14,
+  oni: 54,
+  yamaneko: 56,
+  tabi: 38,
+  bergwolf: 165,
+  taeyang: 44,
+  tancho: 66,
+  raiden: 58,
+  isuka: 95,
+  kitsune: 85,
+  mastiff: 105,
+  luchs: 155,
+  helix: 120,
+  norra: 290,
+  // coupes, legends, open cars
+  kazan: 19,
+  haneul: 24,
+  mozu: 150,
+  dachs: 72,
+  falke: 190,
+  kestrel: 235,
+  masu: 260,
+  varan: 420,
+  akuma: 130,
+  hagane: 165,
+  shiro: 160,
+  kogarashi: 72,
+  homura: 145,
+  raijin: 240,
+  tombo: 330,
+  hayate: 330,
+  brisa: 16,
+  akatsuki: 42,
+  solene: 210,
+  zefiro: 3400,
+  // muscle, SUVs
+  kodiak: 135,
+  bison: 175,
+  warhawk: 200,
+  basalt: 165,
+  bastion: 190,
+  rinocero: 260,
+  // supercars, hypercars
+  tsurugi: 230,
+  sidewinder: 185,
+  soprano: 620,
+  kolibri: 1500,
+  cometa: 650,
+  nightjar: 700,
+  saetta: 480,
+  vortex: 2300,
+  fulmine: 780,
+  halberd: 1300,
+  hibana: 900,
+  fujin: 2600,
+  corsaro: 4200,
+  ostro: 1700,
+  skoll: 3300,
+  hati: 4000,
+  orrery: 5000,
+  kagero: 6200,
+};
+/** Cars that have left the game, for refunds. */
+export const RETIRED = { suiren: 95, varg: 70, tengu: 90, longhorn: 110, sylph: 56, zephyr: 64 };
+const grain = (p) => (p < 20000 ? 100 : p < 100000 ? 500 : p < 1e6 ? 5000 : 50000);
+export const roundPrice = (p) => Math.round(p / grain(p)) * grain(p);
+/** May `a` cost more than `b`? Only from an equal or higher class, or with more to come. */
+export const mayCostMore = (a, b) => a.rank >= b.rank || a.best > b.best;
+/**
+ * Fair prices for a list of { id, rank, pi, best, value }: rank is the class (0 the lowest), best the rating with every
+ * part fitted. Each car lands midway, by ratio, between the dearest car that must not cost more than it and the cheapest
+ * that must not cost less, itself included in both. That keeps the order and stays as close to VALUE as it can.
+ */
+export function balance(cars) {
+  const below = (a, b) => a !== b && !mayCostMore(a, b); // a must not cost more than b
+  const out = {};
+  const raw = cars.map((c) => {
+    const lo = Math.max(c.value, ...cars.filter((q) => below(q, c)).map((q) => q.value)),
+      hi = Math.min(c.value, ...cars.filter((q) => below(c, q)).map((q) => q.value));
+    return { c, p: Math.sqrt(lo * hi) };
+  });
+  // rounding or a tie must not turn two neighbours round: settle them from the cheapest up
+  raw.sort((a, b) => a.c.rank - b.c.rank || a.c.pi - b.c.pi);
+  for (const { c, p } of raw) {
+    const floor = Math.max(0, ...cars.filter((q) => below(q, c) && out[q.id]).map((q) => out[q.id]));
+    out[c.id] = Math.max(roundPrice(p), floor ? floor + grain(floor) : 0);
+  }
+  return out;
+}
