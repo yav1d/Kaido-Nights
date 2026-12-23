@@ -274,7 +274,7 @@
         width: 480px;
         padding: 24px 26px 18px;
         display: grid;
-        grid-template-columns: 62px 1fr auto;
+        grid-template-columns: 62px minmax(0, 1fr) auto;
         gap: 4px 16px;
         align-items: center;
       }
@@ -292,7 +292,8 @@
       }
       #cname {
         font-size: 46px;
-        white-space: nowrap;
+        line-height: 1;
+        text-wrap: balance;
       }
       #crank {
         display: grid;

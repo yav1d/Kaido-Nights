@@ -23,6 +23,7 @@ import {
   freeRace,
   shiftPay,
   partsValue,
+  pinkStake,
   strip,
   stripFor,
 } from './lobby.js';
@@ -166,7 +167,7 @@ export function createDrag(X) {
       // the last race was abandoned: its stake is lost
       const r = garage.settle(false);
       note = r.pink
-        ? `You left a pink slip race. The ${model(r.car.model).name} is gone.`
+        ? `You left a pink slip race and lost the ${cash(-r.cash)} you put up.`
         : r.free
           ? 'You left the last race. It counts as a loss, but it cost you nothing.'
           : `You left the last race and lost ${cash(-r.cash)}.`;
@@ -282,10 +283,9 @@ export function createDrag(X) {
       top = own;
       lobby = makeLobby(top, pool());
     }
-    if (kind === 'pinks' && garage.cars.length < 2) kind = 'cash';
     // nobody without the money for the smallest bet is left standing: free races are always open
     if (kind === 'cash' && !wagerNow().can) kind = 'free';
-    $('ln').textContent = X.phone ? m.name : fullName(m);
+    $('ln').textContent = m.name;
     $('lpi').textContent = s.pi;
     const k = CLASSES.find((q) => q[0] === classOf(s.pi));
     $('lcls').textContent = k[0];
@@ -330,7 +330,6 @@ export function createDrag(X) {
   };
   function rivals(c, s, own) {
     const w = wagerNow(),
-      few = garage.cars.length < 2,
       f = freeRace(top),
       seg = (k, n, off) => `<button data-dk="${k}" class="${kind === k ? 'on' : ''}" ${off ? 'disabled' : ''}>${n}</button>`;
     return (
@@ -338,9 +337,9 @@ export function createDrag(X) {
         .map((i) => own + i * BRACKET)
         .map((t) => `<button data-db="${t}" class="${t === top ? 'on' : ''}">${t - BRACKET + 1} to ${t}</button>`)
         .join('')}<button data-da="refresh">New rivals</button></div>` +
-      `<div class="lbet"><div class="seg">${seg('cash', 'Cash bet', !w.can)}${seg('free', 'Free race')}${seg('pinks', 'Pink slips', few)}</div>` +
+      `<div class="lbet"><div class="seg">${seg('cash', 'Cash bet', !w.can)}${seg('free', 'Free race')}${seg('pinks', 'Pink slips')}</div>` +
       (kind === 'pinks'
-        ? `<p class="lsub">Winner keeps both cars. Lose and your ${model(c.model).name} is gone, parts and all.${garage.cup?.uid === c.uid ? ' Your cup would end too.' : ''}</p>`
+        ? `<p class="lsub">Put up ${MONEY.pink * 100}% of what their car is worth. Win and it is yours, ${100 - MONEY.pink * 100}% off, parts and all. Lose and the money is gone. Your ${model(c.model).name} is not at risk.</p>`
         : kind === 'free'
           ? `<p class="lsub">No bet, nothing to lose. A win pays ${cash(f.prize)} and full XP. Finish second and you still get ${cash(f.consolation)} and some XP.${w.can ? '' : ` Cash bets here start at ${cash(w.min)}.`}</p>`
           : `<div class="amount"><button data-bs="-1" aria-label="Bet less">−</button><b id="lbv">${cash(w.bet)}</b><button data-bs="1" aria-label="Bet more">+</button></div>` +
@@ -349,7 +348,7 @@ export function createDrag(X) {
               .map(([n, v]) => `<button data-bv="${v}" class="${v === w.bet ? 'on' : ''}">${n}<small>${cash(v)}</small></button>`)
               .join('')}</div>` +
             `<p class="lsub" id="lbo">${outcome(w.bet)}</p>`) +
-      `</div>${few ? '<p class="lsub few">Pink slips open once you own a second car.</p>' : ''}${X.phone ? '<button class="ghost ltest" data-da="test">Test run, no stake</button>' : ''}<div class="lriv" id="lrv">${foes(w)}</div>`
+      `</div>${X.phone ? '<button class="ghost ltest" data-da="test">Test run, no stake</button>' : ''}<div class="lriv" id="lrv">${foes(w)}</div>`
     );
   }
   // smallest, usual, high and the most they can put down, without repeats
@@ -426,18 +425,27 @@ export function createDrag(X) {
     return lobby
       .map((r, i) => {
         const q = specs(r.car),
-          no = kind === 'pinks' && !r.pinks,
+          ante = kind === 'pinks' && r.pinks ? pinkStake(r.car) : 0,
+          no = kind === 'pinks' && (!r.pinks || ante > garage.cash),
           short = kind === 'cash' && r.brings < w.bet;
         return `<div class="pic">${pic(r.car.model)}<b>${r.name}</b><span>${model(r.car.model).name}, ${q.hp} hp${q.nosTime ? (q.ev ? ', power boost' : ', nitrous') : ''}</span><span class="up">${
           kind === 'pinks'
             ? r.pinks
-              ? 'Puts the car up'
+              ? ante > garage.cash
+                ? `You need ${cash(ante)}`
+                : `Worth ${cash(ante / MONEY.pink)}`
               : 'Cash only'
             : kind === 'free'
               ? 'Races for fun'
               : `Bets up to ${cash(r.brings)}`
         }</span>${rated(r)}<button data-dr="${i}" class="${short ? 'short' : ''}" ${no ? 'disabled' : ''}>${
-          kind === 'pinks' ? 'Race for pinks' : kind === 'free' ? 'Free race' : `Race for ${cash(agreed(w.bet, r))}`
+          ante
+            ? `Put up ${cash(ante)}`
+            : kind === 'pinks'
+              ? 'No pinks'
+              : kind === 'free'
+                ? 'Free race'
+                : `Race for ${cash(agreed(w.bet, r))}`
         }</button></div>`;
       })
       .join('');
@@ -705,7 +713,7 @@ export function createDrag(X) {
     else if (d.dr) {
       const w = wagerNow(),
         r = lobby[+d.dr];
-      D.start(r, { cash: { cash: agreed(w.bet, r) }, free: freeRace(top), pinks: { pink: true } }[kind]);
+      D.start(r, { cash: { cash: agreed(w.bet, r) }, free: freeRace(top), pinks: { pink: true, cash: pinkStake(r.car) } }[kind]);
     } else if (d.bs) {
       const w = wagerNow(),
         k = w.bet >= 10000 ? 1000 : w.bet >= 3000 ? 500 : w.bet >= 1000 ? 100 : 50;
@@ -892,7 +900,7 @@ export function createDrag(X) {
     $('dstake').textContent = !wager
       ? 'Test run'
       : wager.pink
-        ? 'Pink slips'
+        ? `Pink slips, ${cash(wager.cash)}`
         : foe.boss
           ? 'Boss race'
           : wager.free
@@ -1075,8 +1083,8 @@ export function createDrag(X) {
           : `+${cash(paid.cash)}. Next: ${next.name}, class ${next.cls}`
         : paid.pink
           ? r.won
-            ? `The ${model(paid.car.model).name} is yours. It is in your garage.`
-            : `Your ${model(paid.car.model).name} now belongs to ${mine.foe.name}.`
+            ? `The ${model(paid.car.model).name} is yours for ${cash(-paid.cash)}. It is in your garage.`
+            : `−${cash(-paid.cash)}. ${mine.foe.name} keeps the ${model(mine.foe.car.model).name}.`
           : paid.cash
             ? `${paid.cash < 0 ? '−' : '+'}${cash(Math.abs(paid.cash))}`
             : 'No bet, nothing lost. Finish the run to earn cash and XP.';
@@ -1111,10 +1119,10 @@ export function createDrag(X) {
       row('Reaction and run', (l) => [sec(l.total), l.total]) +
       row('Perfect shifts', (l) => [l.shifts.perfect, l.shifts.perfect], false);
     $('sbest').textContent = garage.best[mine.model] ? `Best quarter mile in this car: ${sec(garage.best[mine.model])} s` : '';
-    // a pink slip race cannot be run again: one of the two cars has changed hands
+    // a pink slip that was won cannot be run again: their car is yours now
     const again = $('sagain');
     // and a beaten boss is met again from the lobby
-    again.hidden = !!mine.wager?.pink || !!paid?.boss;
+    again.hidden = (!!mine.wager?.pink && r.won) || !!paid?.boss;
     again.textContent = mine.wager ? (mine.wager.free ? 'Free rematch' : `Rematch for ${cash(mine.wager.cash)}`) : 'Run again';
     X.setUI('slipres');
   };

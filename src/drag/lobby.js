@@ -1,6 +1,6 @@
 import { PART_KEYS, PARTS, newCar, partsFor, specsOf } from './cardata.js';
 import { cleanRun } from './race.js';
-import { partPrices, partsCost } from './prices.js';
+import { listPrice, partPrices, partsCost } from './prices.js';
 /* Who races whom and for what: rating brackets, the lobby, the player's drag garage and what a race settles. */
 export const BRACKET = 25,
   /** A bracket is named by its ceiling: 1650 takes every car rated 1626 to 1650. */
@@ -16,6 +16,7 @@ export const MONEY = {
   purseGrowth: 205, // rating points that multiply it by e: fast cars cost far more, so they race for far more
   least: 0.25, // smallest and largest stake, as shares of the usual one
   most: 6,
+  pink: 0.4, // of what the rival's car is worth, put up in cash to race for it
   shift: 0.025, // what a perfect shift earns, as a share of the usual stake at your car's own rating
 };
 /* ---- experience: every race that counts moves the player level, whatever was at stake ---- */
@@ -77,6 +78,9 @@ export const partsValue = (car) =>
       a + PARTS[k].levels.slice(1, Math.max(car.parts[k] || 0, car.owned?.[k] || 0) + 1).reduce((b, l) => b + l.price, 0),
     0,
   );
+
+/** What a pink slip race against this car costs: a share of its list price and of the parts on it, won or lost. */
+export const pinkStake = (car) => round(MONEY.pink * (listPrice(car.model) + partsValue(car)), 50);
 
 /** The final drive a good mechanic would pick: the quickest of three. */
 function tuned(car, c) {
@@ -219,20 +223,20 @@ export class DragGarage {
   }
   /** Why a wager cannot be made, or '' when it can. */
   refuse(wager) {
-    if (wager.pink && this.cars.length < 2) return 'You need a second car before you can risk this one';
-    if (!wager.pink && wager.cash > this.cash) return 'Not enough cash for this stake';
+    if (wager.cash > this.cash) return 'Not enough cash for this stake';
     return '';
   }
   /** Put the stake down. It stays recorded until settled, so walking away from a race loses it. */
   stake(wager, rivalCar) {
     if (this.refuse(wager)) return false;
-    this.pending = { pink: !!wager.pink, cash: wager.pink ? 0 : wager.cash, uid: this.car.uid, rivalCar };
+    this.pending = { pink: !!wager.pink, cash: wager.cash, uid: this.car.uid, rivalCar };
     if (wager.free) Object.assign(this.pending, { free: true, prize: wager.prize, consolation: wager.consolation });
     if (wager.boss) Object.assign(this.pending, { boss: wager.boss, trophy: !!wager.trophy });
     return true;
   }
   /** Pay out, and add the experience. `run` says how the player's own run went; an abandoned race has none.
-      A pink slip hands over the loser's whole CarData, parts, gearing, record and all. */
+      A pink slip stake is the price of the race: it is gone either way, and a win brings the rival's whole CarData,
+      parts, gearing, record and all. */
   settle(won, run = { finished: false, perfect: 0, top: 0, shifts: 0, pi: 0 }) {
     const p = this.pending;
     if (!p) return null;
@@ -253,12 +257,9 @@ export class DragGarage {
     this[won ? 'wins' : 'losses']++;
     if (mine) mine[won ? 'wins' : 'losses']++;
     if (p.pink) {
-      out.car = won ? p.rivalCar : mine;
-      if (won) this.cars.push(p.rivalCar);
-      else {
-        this.cars = this.cars.filter((c) => c.uid !== p.uid);
-        this.active = this.cars[0]?.uid || '';
-      }
+      out.cash = 0 - Math.min(p.cash, this.cash);
+      this.cash += out.cash;
+      if (won) this.cars.push((out.car = p.rivalCar));
     } else {
       if (p.free) out.cash = won ? p.prize : run.finished ? p.consolation : 0;
       else out.cash = won ? p.cash : 0 - Math.min(p.cash, this.cash);

@@ -26,6 +26,14 @@ function rig(o = {}) {
   if (!o.preload) L.cancel();
   return { L, log };
 }
+test('a car that is handed over while it loads no longer counts as loading', () => {
+  const { L, log } = rig();
+  L.select('d');
+  assert.equal(log.state.at(-1), 'waiting d');
+  L.adopt('d', { id: 'd' });
+  L.cancel();
+  assert.equal(log.state.at(-1), 'ready d');
+});
 test('scrolling quickly loads only the car you stop on', async () => {
   const { L, log } = rig();
   for (const id of 'bcdef') {

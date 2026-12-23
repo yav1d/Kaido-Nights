@@ -226,6 +226,30 @@ function loadTrack(id) {
   headMat.emissiveIntensity = theme.night ? 2.4 : id === 'canyon' ? 6.5 : 4.5;
   post.has = false;
 }
+/** On the menu and in the garage the three street lamps light the car from the side the camera is on. */
+let showing = false;
+function showLight(car) {
+  const on = G.state === 'menu' && !D.open;
+  if (!on && !showing) return;
+  showing = on;
+  if (!on) {
+    for (const p of pts) {
+      p.color.copy(theme.lampC);
+      p.intensity = theme.lampI * 1.6;
+    }
+    return;
+  }
+  const dx = cam.position.x - car.x,
+    dz = cam.position.z - car.z,
+    d = Math.hypot(dx, dz) || 1,
+    fx = dx / d,
+    fz = dz / d;
+  SHOWROOM.lamps.forEach(([right, up, near, power], i) => {
+    pts[i].color.set(SHOWROOM.lampColor);
+    pts[i].intensity = power / theme.exp;
+    pts[i].position.set(car.x + fx * near + fz * right, car.y + up, car.z + fz * near - fx * right);
+  });
+}
 const laneX = (i) => (i + 0.5) * theme.lw - world.half,
   laneOf = (x) => clamp(Math.floor((x + world.half) / theme.lw), 0, theme.lanes - 1);
 function place(o, s, lat, yaw = 0, y = 0) {
@@ -3680,6 +3704,7 @@ function render(dt) {
     beam.position.set(0, 0.72, -p.hl - 0.1).applyMatrix4(dm.matrixWorld);
     beam.target.position.set(0, -0.6, -p.hl - 26).applyMatrix4(dm.matrixWorld);
   }
+  showLight(c);
   // nitrous flames
   const ex = p.spec.exhaust || [];
   flames.forEach((f, i) => {
@@ -4517,9 +4542,19 @@ function park(id) {
 }
 const frame = () => new Promise((r) => (document.hidden ? setTimeout(r, 4) : requestAnimationFrame(r)));
 const SLICE = 5; // ms of building per frame
+// cars being put together: until they are done neither they nor the body they are built from may be freed
+const making = new Set();
 /** Build a car a few milliseconds at a time, and hand it to the graphics card before anybody has to look at it. */
 async function assemble(id) {
   if (cache.has(id) || imported.some((i) => i.spec.id === id)) return getCar(id);
+  making.add(id);
+  try {
+    return await putTogether(id);
+  } finally {
+    making.delete(id);
+  }
+}
+async function putTogether(id) {
   const c = specOf(id),
     it = carSteps(c, buildOpts(c));
   let r,
@@ -4567,11 +4602,11 @@ function release(ck, wanted = []) {
   for (const b of cache.values()) all(b.o, (q) => used.add(q));
   all(a.o, (q) => used.has(q) || (used.add(q), q.dispose()));
   const id = a.spec.id;
-  if (a.spec.scan && !wanted.includes(id) && !cache.has(id) && !cache.has(id + '*')) freeScan(a.spec.scan);
+  if (a.spec.scan && !making.has(id) && !wanted.includes(id) && !cache.has(id) && !cache.has(id + '*')) freeScan(a.spec.scan);
 }
 function prune(keep) {
   const ids = keep.map((k) => k.replace('*', ''));
-  for (const k of [...cache.keys()]) if (!keep.includes(k)) release(k, ids);
+  for (const k of [...cache.keys()]) if (!keep.includes(k) && !making.has(k)) release(k, ids);
 }
 /** How the garage divides its list: by brand, or by type of car. Cars brought in stand on their own either way. */
 const groups = () => ({ ...(set.by === 'type' ? CATS : Object.fromEntries(BRANDS.map((b) => [b, b]))), own: 'Your own' }),

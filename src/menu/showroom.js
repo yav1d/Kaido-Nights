@@ -11,6 +11,14 @@ export const SHOWROOM = {
     ease: 2.5, // seconds to get moving again
   },
   exhaust: { rate: 8, revRate: 46, speed: 0.55, rise: 0.22, size: 0.15, strength: 0.13 },
+  // lamps that go round with the camera, so the side on show is lit wherever the sun of the track stands:
+  // [metres to the camera's right of the car, up, toward the camera, brightness]
+  lamps: [
+    [-3.4, 3.6, 4.2, 95],
+    [4.4, 2.2, 3.4, 60],
+    [0.4, 5.2, -1.2, 40],
+  ],
+  lampColor: 0xfff1e2,
   tail: 2.5, // brightness of the tail lamps; 1.25 is a car driving by day
   rev: { time: 1.55, first: 0.66, second: 0.46, volume: 0.62 }, // two blips, as shares of the red line
 };

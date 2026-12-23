@@ -44,6 +44,7 @@ import {
   XP,
   shiftPay,
   partsValue,
+  pinkStake,
   strip,
   stripFor,
 } from '../src/drag/lobby.js';
@@ -239,23 +240,34 @@ test('lobbies only hold cars from their own bracket', () => {
     for (const q of l) assert.ok(inBracket(specsOf(q.car, spec(q.car.model)).pi, top));
   }
 });
-test('pink slips move the whole car, both ways, and never the last one', () => {
-  const g = DragGarage.fresh(['kazan', 'brisa']),
+test('a pink slip costs 40% of the rival car in cash, won or lost, and never your own car', () => {
+  const g = DragGarage.fresh(['kazan']),
     prize = newCar('homura', { parts: { engine: 2 } });
-  assert.ok(g.stake({ pink: true }, prize));
-  g.settle(true);
-  assert.equal(g.cars.length, 3);
-  assert.equal(g.cars[2], prize);
-  assert.equal(g.cars[2].parts.engine, 2);
-  const mine = g.car;
-  g.stake({ pink: true }, newCar('homura'));
-  g.settle(false);
-  assert.ok(!g.cars.includes(mine));
-  g.stake({ pink: true }, newCar('homura'));
-  g.settle(false);
-  assert.equal(g.cars.length, 1);
-  assert.ok(g.refuse({ pink: true }));
-  assert.equal(g.stake({ pink: true }, newCar('homura')), false);
+  prize.paid = partsCost('homura', prize.parts);
+  const cash = pinkStake(prize),
+    worth = listPrice('homura') + prize.paid,
+    wager = { pink: true, cash };
+  assert.ok(Math.abs(cash / worth - 0.4) < 0.001);
+  g.cash = cash - 1;
+  assert.ok(g.refuse(wager));
+  assert.equal(g.stake(wager, prize), false);
+  // lost: the money is gone, the only car stays
+  g.cash = 2 * cash + 7;
+  assert.ok(g.stake(wager, prize));
+  let out = g.settle(false);
+  assert.equal(out.cash, -cash);
+  assert.ok(out.pink && !out.car && g.cars.length === 1);
+  assert.equal(g.cash, cash + 7);
+  // walking away from one that was saved is a loss too
+  const left = new DragGarage(JSON.parse(JSON.stringify((g.stake(wager, prize), g))));
+  left.settle(false);
+  assert.equal(left.cash, 7);
+  assert.equal(left.cars.length, 1);
+  // won: the car comes with its parts, for the stake
+  out = g.settle(true);
+  assert.equal(out.car, prize);
+  assert.equal(g.cash, 7);
+  assert.ok(g.cars.length === 2 && g.cars[1].parts.engine === 2);
 });
 test('cash stakes, part prices and saving', () => {
   const g = DragGarage.fresh(['kazan', 'brisa']);
@@ -412,6 +424,19 @@ test('no car costs more than one of a higher class unless it can be built into s
       if (a.rank < b.rank && a.best <= b.best) assert.ok(p[a.id] < p[b.id], `${a.id} ${p[a.id]} ${b.id} ${p[b.id]}`);
   }
   assert.ok(CARS.every((c) => !c.cat || VALUE[c.id]) && Object.keys(VALUE).every((id) => CARS.some((c) => c.id === id)));
+});
+test('from class B up the dealer asks more, over three million for S and X, and C and D are left alone', () => {
+  const m = market(),
+    p = balance(m),
+    cls = (c) => CLASSES[c.rank][0];
+  for (const a of m) {
+    const ask = listPrice(a.id);
+    if ('DC'.includes(cls(a))) assert.equal(ask, p[a.id], a.id);
+    else assert.ok(ask > p[a.id] * 1.5, a.id);
+    if ('SX'.includes(cls(a))) assert.ok(ask > 3e6, `${a.id} ${ask}`);
+    for (const b of m)
+      if (a.rank < b.rank && a.best <= b.best) assert.ok(ask < listPrice(b.id), `${a.id} ${ask} ${b.id} ${listPrice(b.id)}`);
+  }
 });
 test('a car costs what the real one does, or more when it is too quick for that', () => {
   const m = market(),
@@ -722,7 +747,7 @@ test('perfect shifts pay by the rating of the car, win or lose', () => {
   assert.equal(pay(true, true), 3 * shiftPay(1500));
   assert.equal(pay(false, true), 3 * shiftPay(1500));
   assert.equal(pay(false, false), 0);
-  assert.equal(pay(true, true, { pink: true }), 3 * shiftPay(1500));
+  assert.equal(pay(true, true, { pink: true, cash: 100 }), 3 * shiftPay(1500));
 });
 test('the color of a rival follows the car, the parts and the driver', () => {
   const s = S('bison'),

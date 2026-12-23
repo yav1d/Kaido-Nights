@@ -27,6 +27,7 @@ export class CarLoader {
     this.cancel();
     this.cache.set(id, car);
     this.want = this.shown = id;
+    this.onState('ready', id); // it may have been on its way here
     this.trim();
     this.preload(id, this.turn);
   }

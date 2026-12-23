@@ -141,16 +141,34 @@ export function balance(cars) {
   }
   return out;
 }
+/* From class B up the dealer asks far more than that. A price p from balance() becomes add + times * p, and in class S,
+   where balance() leaves many cars level, a share of the real price sets them apart again. Every S or X car is over three
+   million. Each class starts above where the one below it ends, so the order between classes holds.                  */
+export const CLASS_PRICE = {
+  B: { add: 0, times: 2.2 },
+  A: { add: 0, times: 3.2 },
+  S: { add: 2.4e6, times: 1.9, real: 0.2, most: 0.9e6 },
+  X: { add: 4.4e6, times: 0.9 },
+};
+/** What the dealer asks for a car of this class that balance() put at p; `real` is its VALUE in dollars. */
+export function classPrice(cls, p, real = 0) {
+  const k = CLASS_PRICE[cls];
+  return k ? roundPrice(k.add + k.times * p + (k.real ? Math.min(k.most, real * k.real) : 0)) : p;
+}
 let list = null;
 /** The dealer's price of a model. Worked out once: every price depends on the cars around it. */
-export const listPrice = (id) =>
-  (list ??= balance(
-    CARS.map((c) => {
-      const { pi } = specsOf(newCar(c.id), c),
-        best = bestPi(c);
-      return { id: c.id, pi, rank: CLASSES.findIndex((k) => k[0] === classOf(pi)), best, value: startPrice(c.id, pi, best) };
-    }),
-  ))[id];
+export function listPrice(id) {
+  if (!list) {
+    const cars = CARS.map((c) => {
+        const { pi } = specsOf(newCar(c.id), c),
+          best = bestPi(c);
+        return { id: c.id, pi, rank: CLASSES.findIndex((k) => k[0] === classOf(pi)), best, value: startPrice(c.id, pi, best) };
+      }),
+      p = balance(cars);
+    list = Object.fromEntries(cars.map((c) => [c.id, classPrice(CLASSES[c.rank][0], p[c.id], (VALUE[c.id] || 50) * 1000)]));
+  }
+  return list[id];
+}
 
 /* ---- parts: the prices in cardata.js are what an ordinary starter car pays, and every other car pays them times
    three things: the rating it left the factory with, its price at the dealer, and how far the part moves its rating ---- */
