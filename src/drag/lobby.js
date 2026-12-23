@@ -1,4 +1,5 @@
 import { PART_KEYS, PARTS, newCar, partsFor, specsOf } from './cardata.js';
+import { partPrices, partsCost } from './prices.js';
 /* Who races whom and for what: rating brackets, the lobby, the player's drag garage and what a race settles. */
 export const BRACKET = 25,
   /** A bracket is named by its ceiling: 1650 takes every car rated 1626 to 1650. */
@@ -67,8 +68,14 @@ const NAMES =
   'Rook,Mina,Dash,Oriel,Tomo,Vex,Junie,Kade,Sable,Ines,Brick,Noor,Halo,Pike,Suki,Ravi,Lark,Otto,Zed,Wren,Cass,Moss,Ivo,Quill'.split(
     ',',
   );
+/** What was paid for the parts on a car. Cars saved before this was written down paid the base prices. */
 export const partsValue = (car) =>
-  PART_KEYS.reduce((a, k) => a + PARTS[k].levels.slice(1, (car.parts[k] || 0) + 1).reduce((b, l) => b + l.price, 0), 0);
+  car.paid ??
+  PART_KEYS.reduce(
+    (a, k) =>
+      a + PARTS[k].levels.slice(1, Math.max(car.parts[k] || 0, car.owned?.[k] || 0) + 1).reduce((b, l) => b + l.price, 0),
+    0,
+  );
 
 /** Matchmaking: rivals whose rating falls inside the bracket, built from random cars and random parts. */
 export function makeLobby(top, models, n = 4, rnd = Math.random) {
@@ -92,6 +99,7 @@ export function makeLobby(top, models, n = 4, rnd = Math.random) {
       }
     }
     if (!inBracket(s.pi, top)) continue;
+    car.paid = partsCost(c.id, car.parts);
     const free = NAMES.filter((q) => !out.some((r) => r.name === q));
     out.push({
       name: free[Math.floor(rnd() * free.length)],
@@ -150,6 +158,7 @@ export class DragGarage {
     const cost = this.fitCost(car, k, lv);
     if (cost > this.cash) return false;
     this.cash -= cost;
+    car.paid = partsValue(car) + cost;
     car.parts[k] = lv;
     car.owned = { ...car.owned, [k]: Math.max(lv, car.owned?.[k] || 0) };
     return true;
@@ -163,7 +172,7 @@ export class DragGarage {
   }
   fitCost(car, k, lv) {
     const from = Math.max(car.parts[k], car.owned?.[k] || 0);
-    return PARTS[k].levels.slice(from + 1, lv + 1).reduce((a, l) => a + l.price, 0);
+    return partPrices(car.model)[k].slice(from + 1, lv + 1).reduce((a, v) => a + v, 0);
   }
   /** Why a wager cannot be made, or '' when it can. */
   refuse(wager) {

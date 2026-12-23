@@ -1,3 +1,6 @@
+import { CARS } from '../cars/specs.js';
+import { CLASSES, classOf } from '../garage/filter.js';
+import { PARTS, PART_KEYS, bestPi, newCar, partsFor, specsOf } from './cardata.js';
 /* What cars cost at the dealer. VALUE is the market value of each car's closest real counterpart plus about a quarter,
    in thousands of dollars. balance() then keeps the list fair: a car never costs more than one of a higher class,
    unless it can be built into something better than that car.                                                       */
@@ -92,3 +95,67 @@ export function balance(cars) {
   }
   return out;
 }
+let list = null;
+/** The dealer's price of a model. Worked out once: every price depends on the cars around it. */
+export const listPrice = (id) =>
+  (list ??= balance(
+    CARS.map((c) => {
+      const { pi } = specsOf(newCar(c.id), c);
+      return {
+        id: c.id,
+        pi,
+        rank: CLASSES.findIndex((k) => k[0] === classOf(pi)),
+        best: bestPi(c),
+        value: (VALUE[c.id] || 50) * 1000,
+      };
+    }),
+  ))[id];
+
+/* ---- parts: the prices in cardata.js are what an ordinary starter car pays, and every other car pays them times
+   three things: the rating it left the factory with, its price at the dealer, and how far the part moves its rating ---- */
+export const PART_PRICE = {
+  pi: 1200, // the car the base prices are for...
+  list: 19000,
+  growth: 340, // rating points that multiply a price by e; slower than the stakes grow, so faster cars still get ahead
+  value: 0.15, // power of the dealer price
+  gain: 0.75, // power of the rating gained, against what the same step gives an ordinary car
+  least: 0.5, // and the furthest that gain can move a price
+  most: 2.2,
+};
+// rating points each step adds to an ordinary car
+const USUAL = {
+  engine: [27, 28, 31],
+  induction: [41, 42, 45],
+  transmission: [16, 15, 15],
+  tires: [9, 10, 9],
+  weight: [18, 20, 24],
+  nos: [24, 8, 11],
+  works: [97, 113, 212],
+};
+const steps = new Map();
+/** What each level of each part costs on this model, on top of the level below it: { part: [0, $, $, $] }. */
+export function partPrices(id) {
+  if (!steps.has(id)) {
+    const c = CARS.find((q) => q.id === id),
+      P = PART_PRICE,
+      pi = (parts) => specsOf(newCar(id, { parts }), c).pi,
+      stock = pi({}),
+      car = Math.exp((stock - P.pi) / P.growth) * (listPrice(id) / P.list) ** P.value,
+      out = {};
+    for (const k of partsFor(c)) {
+      const at = [0, 1, 2, 3].map((l) => pi({ [k]: l }));
+      out[k] = PARTS[k].levels.map((l, i) => {
+        if (!i) return 0;
+        const gain = (Math.max(0, at[i] - at[i - 1]) / USUAL[k][i - 1]) ** P.gain;
+        return roundPrice(l.price * car * Math.min(P.most, Math.max(P.least, gain)));
+      });
+    }
+    steps.set(id, out);
+  }
+  return steps.get(id);
+}
+/** What a set of parts costs on this model, new. */
+export const partsCost = (id, parts) => {
+  const p = partPrices(id);
+  return PART_KEYS.reduce((a, k) => a + (p[k] || []).slice(1, (parts[k] || 0) + 1).reduce((b, v) => b + v, 0), 0);
+};

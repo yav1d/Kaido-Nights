@@ -22,7 +22,7 @@ import {
   partsValue,
 } from './lobby.js';
 import { CLASSES, classOf } from '../garage/filter.js';
-import { balance, RETIRED, VALUE } from './prices.js';
+import { listPrice, RETIRED } from './prices.js';
 import THUMBS from 'thumbs';
 /* Drag mode as the player meets it: the lobby, the strip, the side-on camera and the instruments. The rules and the
    physics live in race.js and physics.js; this file only feeds them input and shows what they report.             */
@@ -425,7 +425,7 @@ export function createDrag(X) {
             .join('')}</div>`
         : '') +
       classCard(s) +
-      '<p class="lsub">Click a part to see what it changes. Nothing is bought until you say so.</p>' +
+      '<p class="lsub">Click a part to see what it changes. Faster and dearer cars pay more, and so do parts that gain a lot.</p>' +
       (X.phone ? [kindOf] : all)
         .map((k) => {
           const p = partOf(model(c.model), k);
@@ -478,23 +478,7 @@ export function createDrag(X) {
       .join('')}</div>${pager}`;
   }
   let selling = '';
-  // worked out once: every price depends on the cars around it
-  let prices = null;
-  const priced = () =>
-      (prices ??= balance(
-        pool().map((c) => {
-          const pi = stockPi(c.id);
-          return {
-            id: c.id,
-            pi,
-            rank: CLASSES.findIndex((k) => k[0] === classOf(pi)),
-            best: bestPi(c),
-            value: (VALUE[c.id] || 50) * 1000,
-          };
-        }),
-      )),
-    listPrice = (id) => priced()[id],
-    onOffer = () => offerOf(pool(), garage.wins + garage.losses),
+  const onOffer = () => offerOf(pool(), garage.wins + garage.losses),
     ask = (id) => (id === onOffer() ? Math.round((listPrice(id) * (1 - MONEY.offer)) / 100) * 100 : listPrice(id));
   function dealer() {
     const all = pool().map((c) => ({ c, pi: stockPi(c.id), list: listPrice(c.id), ask: ask(c.id) })),

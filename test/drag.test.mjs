@@ -7,7 +7,7 @@ import { DRIVETRAIN, driveOf } from '../src/drag/traction.js';
 import { DragCar, STEP, QUARTER, TUNING, wheelForce, tyreForce, torqueAt, roadRpm } from '../src/drag/physics.js';
 import { RaceManager, Driver, PHASE, cleanRun } from '../src/drag/race.js';
 import { newCar, specsOf, PART_KEYS, bestPi, classUp, partsFor, partOf } from '../src/drag/cardata.js';
-import { balance, VALUE } from '../src/drag/prices.js';
+import { balance, listPrice, partPrices, partsCost, VALUE } from '../src/drag/prices.js';
 import { CLASSES, classOf } from '../src/garage/filter.js';
 import {
   DragGarage,
@@ -24,6 +24,7 @@ import {
   freeRace,
   XP,
   shiftPay,
+  partsValue,
 } from '../src/drag/lobby.js';
 const pool = CARS,
   electric = CARS.filter((c) => c.eng.ev),
@@ -244,7 +245,7 @@ test('cash stakes, part prices and saving', () => {
   assert.equal(out.cash, -400);
   assert.equal(back.cash, 4600);
   assert.ok(back.fit(back.car, 'tires', 1));
-  assert.equal(back.cash, 3200);
+  assert.equal(back.cash, 4600 - partPrices(back.car.model).tires[1]);
   assert.equal(back.fit(back.car, 'engine', 3), false);
   back.fit(back.car, 'tires', 0);
   assert.equal(back.fitCost(back.car, 'tires', 1), 0);
@@ -417,6 +418,51 @@ test('every car can be raised one class at a time to X, and no further', () => {
       assert.equal(classOf(specsOf(g.car, c).pi), u.to, c.id);
     }
   }
+});
+test('parts cost more on faster and dearer cars, and where they gain more', () => {
+  const full = (c) => Object.fromEntries(partsFor(c).map((k) => [k, 3])),
+    pi = (c) => S(c.id).pi;
+  for (const c of pool)
+    for (const [k, p] of Object.entries(partPrices(c.id)))
+      assert.ok(p.length === 4 && p[0] === 0 && p[1] > 0 && p[1] < p[2] && p[2] < p[3], `${c.id} ${k} ${p}`);
+  // the same set of ordinary parts, class by class
+  const plain = (c) => partsCost(c.id, { ...full(c), works: 0, transmission: 0 }),
+    mean = CLASSES.map(([k]) => {
+      const l = pool.filter((c) => classOf(pi(c)) === k).map(plain);
+      return l.reduce((a, b) => a + b, 0) / l.length;
+    });
+  for (let i = 1; i < mean.length; i++) assert.ok(mean[i] > mean[i - 1] * 1.2, mean.join());
+  // the Brisa's engine gains far more than the Koma's next to it, and tires do most for a car with power to spare
+  assert.ok(partPrices('brisa').engine[3] > partPrices('koma').engine[3] * 1.8);
+  assert.ok(partPrices('skoll').tires[3] > partPrices('orrery').tires[3] * 1.5);
+});
+test('the next class is never more than a fair number of wins away', () => {
+  for (const c of pool) {
+    const g = DragGarage.fresh([c.id]);
+    g.cash = 1e9;
+    for (let u; (u = classUp(g.car, c, (k, l) => g.fitCost(g.car, k, l))); g.fitAll(g.car, u.parts)) {
+      const wins = u.cost / purseOf(specsOf(g.car, c).pi);
+      assert.ok(wins > 0.5 && wins < 25, `${c.id} to ${u.to}: ${wins}`);
+    }
+  }
+});
+test('selling parts pays back a share of what was paid, never a profit', () => {
+  const g = DragGarage.fresh(['kazan', 'orrery']),
+    car = g.cars[1],
+    base = 9000 + 4000 + 1400;
+  // a car from an old save, fitted at the old flat prices
+  car.parts.tires = 3;
+  assert.equal(partsValue(car), base);
+  g.cash = 1e7;
+  const cost = g.fitCost(car, 'engine', 2);
+  assert.ok(g.fit(car, 'engine', 2));
+  assert.equal(partsValue(car), base + cost);
+  g.fit(car, 'engine', 0);
+  g.fit(car, 'engine', 2);
+  assert.equal(partsValue(car), base + cost);
+  assert.equal(new DragGarage(JSON.parse(JSON.stringify(g))).cars[1].paid, base + cost);
+  assert.ok(g.sellPrice(car, listPrice('orrery')) < listPrice('orrery') + base + cost);
+  for (const r of makeLobby(1650, pool, 4, rng(5))) assert.equal(partsValue(r.car), partsCost(r.car.model, r.car.parts));
 });
 test('a class up is all or nothing, and old saves gain the parts they lack', () => {
   const g = DragGarage.fresh(['koma']),

@@ -563,7 +563,7 @@ body:not(.manual) #tp :is(.up, .down),
   margin-right: 122px;
 }
 .phone #lcash {
-  font-size: 30px;
+  font-size: 26px;
 }
 .phone #lrec {
   display: none;
@@ -583,7 +583,7 @@ body:not(.manual) #tp :is(.up, .down),
 .phone #ltabs {
   position: absolute;
   left: calc(var(--sl) + 288px);
-  right: calc(var(--sr) + 236px);
+  right: calc(var(--sr) + 268px);
   top: 10px;
   max-width: 640px;
 }
