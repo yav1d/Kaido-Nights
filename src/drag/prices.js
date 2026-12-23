@@ -1,84 +1,129 @@
 import { CARS } from '../cars/specs.js';
 import { CLASSES, classOf } from '../garage/filter.js';
-import { PARTS, PART_KEYS, bestPi, newCar, partsFor, specsOf } from './cardata.js';
-/* What cars cost at the dealer. VALUE is the market value of each car's closest real counterpart plus about a quarter,
-   in thousands of dollars. balance() then keeps the list fair: a car never costs more than one of a higher class,
-   unless it can be built into something better than that car.                                                       */
+import { GEM, PARTS, PART_KEYS, bestPi, newCar, partsFor, specsOf } from './cardata.js';
+/* What cars cost at the dealer. VALUE is about what each car's closest real counterpart sells for, in thousands of
+   dollars. A car too quick for that money is raised to what its speed is worth (worthOf), and balance() then keeps the
+   list fair: a car never costs more than one of a higher class, unless it can be built into something better.       */
 export const VALUE = {
   // hot hatches, wagons, sedans
-  koma: 14,
-  oni: 54,
-  yamaneko: 56,
-  tabi: 38,
-  bergwolf: 165,
-  taeyang: 44,
-  tancho: 66,
-  raiden: 58,
-  isuka: 95,
-  kitsune: 85,
-  mastiff: 105,
-  luchs: 155,
-  helix: 120,
-  norra: 290,
+  koma: 10,
+  oni: 40,
+  yamaneko: 42,
+  tabi: 28,
+  bergwolf: 125,
+  taeyang: 34,
+  tancho: 52,
+  raiden: 42,
+  isuka: 45,
+  kitsune: 45,
+  mastiff: 75,
+  luchs: 125,
+  helix: 95,
+  norra: 230,
   // coupes, legends, open cars
-  kazan: 19,
-  haneul: 24,
-  mozu: 150,
-  dachs: 72,
-  falke: 190,
-  kestrel: 235,
-  masu: 260,
-  varan: 420,
-  akuma: 130,
-  hagane: 165,
-  shiro: 160,
-  kogarashi: 72,
-  homura: 145,
-  raijin: 240,
-  tombo: 330,
-  hayate: 330,
-  brisa: 16,
-  akatsuki: 42,
-  solene: 210,
-  zefiro: 3400,
+  kazan: 15,
+  haneul: 15,
+  mozu: 220,
+  dachs: 58,
+  falke: 150,
+  kestrel: 185,
+  masu: 210,
+  varan: 400,
+  akuma: 100,
+  hagane: 130,
+  shiro: 350,
+  kogarashi: 55,
+  homura: 110,
+  raijin: 190,
+  tombo: 300,
+  hayate: 400,
+  brisa: 12,
+  akatsuki: 40,
+  solene: 170,
+  zefiro: 2800,
   // muscle, SUVs
-  kodiak: 135,
-  bison: 175,
-  warhawk: 200,
-  basalt: 165,
-  bastion: 190,
-  rinocero: 260,
+  kodiak: 130,
+  bison: 75,
+  warhawk: 150,
+  basalt: 160,
+  bastion: 185,
+  rinocero: 240,
   // supercars, hypercars
-  tsurugi: 230,
-  sidewinder: 185,
-  soprano: 620,
-  kolibri: 1500,
-  cometa: 650,
-  nightjar: 700,
-  saetta: 480,
-  vortex: 2300,
-  fulmine: 780,
-  halberd: 1300,
-  hibana: 900,
-  fujin: 2600,
-  corsaro: 4200,
-  ostro: 1700,
-  skoll: 3300,
-  hati: 4000,
-  munja: 2900,
-  orrery: 5000,
-  kagero: 6200,
+  tsurugi: 220,
+  sidewinder: 110,
+  soprano: 900,
+  kolibri: 1300,
+  cometa: 500,
+  nightjar: 560,
+  saetta: 280,
+  vortex: 1900,
+  fulmine: 610,
+  halberd: 1000,
+  hibana: 720,
+  fujin: 2100,
+  corsaro: 4000,
+  ostro: 1300,
+  skoll: 2600,
+  hati: 3400,
+  munja: 2400,
+  grizzly: 48,
+  battuta: 2200,
+  wiesel: 200,
+  ryusei: 200,
+  gepard: 200,
+  mallard: 160,
+  obsidian: 2300,
+  orrery: 4100,
+  kagero: 5000,
+  scarlatto: 250,
+  bufera: 560,
+  rattler: 95,
+  vesta: 300,
+  terrier: 56,
+  narae: 83,
+  liberty: 500,
+  fenrir: 3800,
+  autan: 6200,
+  anvil: 145,
+  suzaku: 70,
+  chinook: 3700,
+  moccasin: 130,
+  thornbury: 690,
+  hachi: 20,
+  adler: 430,
+  tsubasa: 33,
+  folgore: 4500,
+  sterling: 125,
+  aurelio: 1750,
+  karwendel: 340,
+  zenshi: 58,
+  takumi: 30,
+  ardente: 2900,
+  sonata: 4400,
+  marlin: 78,
+  burrasca: 620,
+  fjord: 36,
+  eisen: 98,
+  vulcano: 3900,
+  bronto: 72,
 };
 /** Cars that have left the game, for refunds. */
 export const RETIRED = { suiren: 95, varg: 70, tengu: 90, longhorn: 110, sylph: 56, zephyr: 64 };
 const grain = (p) => (p < 20000 ? 100 : p < 100000 ? 500 : p < 1e6 ? 5000 : 50000);
 export const roundPrice = (p) => Math.round(p / grain(p)) * grain(p);
+/** What a car's speed alone is worth: the price grows e-fold with every 185 rating points, and a car with more to come
+    than most is worth a little more. */
+export const worthOf = (pi, best) => 12000 * Math.exp((pi + 0.1 * Math.max(0, best - pi - 420) - 1155) / 185);
+/** The price a car goes into the balance with. The gem keeps its real price, which is what makes it one. */
+export const startPrice = (id, pi, best) => Math.max((VALUE[id] || 50) * 1000, id === GEM.id ? 0 : worthOf(pi, best));
+const LEAN = 0.25;
 /** May `a` cost more than `b`? Only from an equal or higher class, or with more to come. */
 export const mayCostMore = (a, b) => a.rank >= b.rank || a.best > b.best;
 /**
  * Fair prices for a list of { id, rank, pi, best, value }: rank is the class (0 the lowest), best the rating with every
- * part fitted. Each car lands midway, by ratio, between the dearest car that must not cost more than it and the cheapest
- * that must not cost less, itself included in both. That keeps the order and stays as close to VALUE as it can.
+ * part fitted. Each car lands, by ratio, a quarter of the way up from the cheapest car that must not cost less than it to
+ * the dearest that must not cost more, itself included in both. That keeps the order, and one very dear classic does not
+ * drag every quick car's price up with it.
  */
 export function balance(cars) {
   const below = (a, b) => a !== b && !mayCostMore(a, b); // a must not cost more than b
@@ -86,7 +131,7 @@ export function balance(cars) {
   const raw = cars.map((c) => {
     const lo = Math.max(c.value, ...cars.filter((q) => below(q, c)).map((q) => q.value)),
       hi = Math.min(c.value, ...cars.filter((q) => below(c, q)).map((q) => q.value));
-    return { c, p: Math.sqrt(lo * hi) };
+    return { c, p: lo ** LEAN * hi ** (1 - LEAN) };
   });
   // rounding or a tie must not turn two neighbours round: settle them from the cheapest up
   raw.sort((a, b) => a.c.rank - b.c.rank || a.c.pi - b.c.pi);
@@ -101,14 +146,9 @@ let list = null;
 export const listPrice = (id) =>
   (list ??= balance(
     CARS.map((c) => {
-      const { pi } = specsOf(newCar(c.id), c);
-      return {
-        id: c.id,
-        pi,
-        rank: CLASSES.findIndex((k) => k[0] === classOf(pi)),
-        best: bestPi(c),
-        value: (VALUE[c.id] || 50) * 1000,
-      };
+      const { pi } = specsOf(newCar(c.id), c),
+        best = bestPi(c);
+      return { id: c.id, pi, rank: CLASSES.findIndex((k) => k[0] === classOf(pi)), best, value: startPrice(c.id, pi, best) };
     }),
   ))[id];
 
@@ -116,7 +156,7 @@ export const listPrice = (id) =>
    three things: the rating it left the factory with, its price at the dealer, and how far the part moves its rating ---- */
 export const PART_PRICE = {
   pi: 1200, // the car the base prices are for...
-  list: 19000,
+  list: 15000,
   growth: 340, // rating points that multiply a price by e; slower than the stakes grow, so faster cars still get ahead
   under: 130, // the same for cars slower than that one
   value: 0.15, // power of the dealer price

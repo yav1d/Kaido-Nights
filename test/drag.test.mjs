@@ -1,19 +1,33 @@
 // Rules and physics of drag mode, without a browser. Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARS } from '../src/cars/specs.js';
+import { BRANDS, CARS, fullName } from '../src/cars/specs.js';
 import { rng } from '../src/engine/util.js';
 import { DRIVETRAIN, driveOf } from '../src/drag/traction.js';
 import { DragCar, STEP, QUARTER, TUNING, wheelForce, tyreForce, torqueAt, roadRpm } from '../src/drag/physics.js';
 import { RaceManager, Driver, PHASE, cleanRun } from '../src/drag/race.js';
-import { newCar, specsOf, PART_KEYS, bestPi, classUp, partsFor, partOf, SLEEPERS, RATING } from '../src/drag/cardata.js';
-import { balance, listPrice, partPrices, partsCost, VALUE } from '../src/drag/prices.js';
+import {
+  newCar,
+  specsOf,
+  PART_KEYS,
+  bestPi,
+  classUp,
+  partsFor,
+  partOf,
+  SLEEPERS,
+  RATING,
+  GEARING,
+  GEM,
+} from '../src/drag/cardata.js';
+import { balance, listPrice, partPrices, partsCost, startPrice, VALUE, worthOf } from '../src/drag/prices.js';
 import { BAND } from '../src/drag/band.js';
+import { DIAL, Needle } from '../src/drag/dial.js';
 import { held, makeGrid, roadChance, roadSpec } from '../src/drag/road.js';
 import { CUPS, POINTS, cupPlace, cupPrizes, newCup, scoreCup, standings, unlocked } from '../src/drag/cup.js';
 import { betsFor, missPay, passPay, potOf, potPrizes, regularPrizes } from '../src/drag/purse.js';
 import { chance, levelFor, playerTimes, rivalTimes } from '../src/drag/odds.js';
 import { CLASSES, classOf } from '../src/garage/filter.js';
+import { BOSSES, bossCar, bossRefuses, bossWager, nextBoss } from '../src/drag/boss.js';
 import {
   DragGarage,
   makeLobby,
@@ -385,8 +399,9 @@ test('every car in the game has a rating, electric ones included', () => {
 
 const market = () =>
   pool.map((c) => {
-    const { pi } = specsOf(newCar(c.id), c);
-    return { id: c.id, pi, rank: CLASSES.findIndex((k) => k[0] === classOf(pi)), best: bestPi(c), value: VALUE[c.id] * 1000 };
+    const { pi } = specsOf(newCar(c.id), c),
+      best = bestPi(c);
+    return { id: c.id, pi, rank: CLASSES.findIndex((k) => k[0] === classOf(pi)), best, value: startPrice(c.id, pi, best) };
   });
 test('no car costs more than one of a higher class unless it can be built into something better', () => {
   const m = market(),
@@ -397,6 +412,35 @@ test('no car costs more than one of a higher class unless it can be built into s
       if (a.rank < b.rank && a.best <= b.best) assert.ok(p[a.id] < p[b.id], `${a.id} ${p[a.id]} ${b.id} ${p[b.id]}`);
   }
   assert.ok(CARS.every((c) => !c.cat || VALUE[c.id]) && Object.keys(VALUE).every((id) => CARS.some((c) => c.id === id)));
+});
+test('a car costs what the real one does, or more when it is too quick for that', () => {
+  const m = market(),
+    p = balance(m),
+    low = m.filter((c) => p[c.id] < c.value * 0.99);
+  // only the never-dearer rule may take a price below that, and nothing quick is ever left cheap but the gem
+  for (const c of m) {
+    assert.ok(c.value >= VALUE[c.id] * 1000, c.id);
+    if (low.includes(c))
+      assert.ok(
+        m.some((q) => q.rank > c.rank && q.best >= c.best && q.value < c.value),
+        c.id,
+      );
+    if (c.id !== GEM.id) assert.ok(p[c.id] > worthOf(c.pi, c.best) * 0.6, `${c.id} ${p[c.id]}`);
+  }
+});
+test('one ordinary car is a hidden gem: cheap, quicker than its rating, and able to reach the top class', () => {
+  const c = spec(GEM.id),
+    s = S(GEM.id),
+    off = (q) => Math.log(cleanRun(S(q.id)).et) + S(q.id).pi / RATING.scale,
+    same = pool.filter((q) => q.id !== GEM.id && S(q.id).drive === s.drive && !q.eng.ev);
+  assert.ok(listPrice(GEM.id) <= VALUE[GEM.id] * 1100);
+  assert.ok(off(c) < same.reduce((a, q) => a + off(q), 0) / same.length - 0.01);
+  const near = pool.filter((q) => q.id !== GEM.id && listPrice(q.id) <= listPrice(GEM.id) * 1.2);
+  assert.ok(near.every((q) => bestPi(q) < bestPi(c)) && classOf(bestPi(c)) === 'X');
+});
+test('every car has a brand and a name of its own', () => {
+  assert.ok(pool.every((c) => c.brand && c.name && BRANDS.includes(c.brand)));
+  assert.equal(new Set(pool.map(fullName)).size, pool.length);
 });
 test('the first car is a few wins away, and a car on offer cannot be sold on at a profit', () => {
   const p = Object.values(balance(market()));
@@ -689,7 +733,10 @@ test('the color of a rival follows the car, the parts and the driver', () => {
   assert.equal(levelFor(at('koma', 0.5))[1], 'easy');
   assert.equal(levelFor(at('munja', 0.5))[1], 'hard');
   assert.ok(chance(playerTimes(S('bison', { parts: { tires: 3, weight: 3 } })), rivalTimes(s, 0.6)) > at('bison', 0.6));
-  assert.deepEqual([0, 0.39, 0.4, 0.64, 0.65, 1].map((p) => levelFor(p)[1]), ['hard', 'hard', 'even', 'even', 'easy', 'easy']);
+  assert.deepEqual(
+    [0, 0.39, 0.4, 0.64, 0.65, 1].map((p) => levelFor(p)[1]),
+    ['hard', 'hard', 'even', 'even', 'easy', 'easy'],
+  );
 });
 test('parts bought for the strip work on the road', () => {
   for (const c of pool) {
@@ -781,4 +828,115 @@ test('a cup counts points over its races, pays the first three and opens the nex
 
 test('cars up to class B race in the tunnel, quicker ones on the open strip', () => {
   assert.deepEqual(['D', 'C', 'B', 'A', 'S', 'X'].map(stripFor), ['flare', 'flare', 'flare', 'strip', 'strip', 'strip']);
+});
+
+test('bosses are met in order, in a car of their class or lower, and pay once', () => {
+  const g = DragGarage.fresh(['kazan']),
+    [first, second] = BOSSES;
+  assert.equal(nextBoss(g.bosses), first);
+  assert.equal(bossRefuses(first, g.bosses, 'D'), '');
+  assert.equal(bossRefuses(first, g.bosses, 'C'), 'class');
+  assert.equal(bossRefuses(second, g.bosses, 'D'), 'locked');
+  for (const b of BOSSES) {
+    const was = g.cash,
+      cars = g.cars.length,
+      go = (won) => (g.stake(bossWager(b, g.bosses), bossCar(b)), g.settle(won));
+    assert.equal(bossRefuses(b, g.bosses, b.cls), '');
+    // a loss costs nothing and changes nothing
+    assert.equal(go(false).boss, undefined);
+    assert.equal(g.cash, was);
+    const out = go(true);
+    assert.equal(out.boss, b.id);
+    assert.equal(g.cars.length, cars + (b.trophy ? 1 : 0));
+    if (!b.trophy) assert.ok(out.cash >= purseOf(b.pi) * 4);
+    const again = go(true);
+    assert.ok(!again.boss && !again.car && again.cash < purseOf(b.pi));
+    assert.equal(g.cars.length, cars + (b.trophy ? 1 : 0));
+  }
+  const back = new DragGarage(JSON.parse(JSON.stringify(g)));
+  assert.equal(nextBoss(back.bosses), undefined);
+  // saves from before the bosses
+  assert.deepEqual(new DragGarage({ cars: [newCar('kazan')] }).bosses, []);
+});
+test('each boss is of their class, and harder than the one before but fair', () => {
+  const r = rng(11);
+  let last = 1;
+  for (const b of BOSSES) {
+    const s = specsOf(bossCar(b), spec(b.car.model)),
+      cap = CLASSES.find((k, i) => CLASSES[i - 1]?.[0] === b.cls)[1];
+    assert.equal(s.pi, b.pi);
+    assert.equal(classOf(s.pi), b.cls);
+    const theirs = rivalTimes(s, b.skill),
+      l = Array.from({ length: 6 }, () => makeLobby(cap - 25, pool, 4, r)).flat(),
+      p = l.reduce((a, q) => a + chance(playerTimes(specsOf(q.car, spec(q.car.model))), theirs), 0) / l.length;
+    assert.ok(p > 0.35 && p < 0.85, `${b.name}: ${p.toFixed(2)}`);
+    assert.ok(p < last + 0.06, `${b.name} is easier than the one before: ${p.toFixed(2)}`);
+    last = p;
+  }
+});
+
+test('the nitrous trades time for power, holds the same push in all and leaves the rating alone', () => {
+  const at = (nos, id = 'raijin') => S(id, { parts: { nos: 3 }, gearing: { nos } }),
+    push = (s) => s.nosTime * (s.nosMul - 1),
+    [long, hard] = GEARING.nos;
+  assert.ok(at(long).nosTime > at(1).nosTime && at(1).nosTime > at(hard).nosTime);
+  assert.ok(at(long).nosMul < at(1).nosMul && at(1).nosMul < at(hard).nosMul);
+  for (const x of [long, hard]) {
+    assert.ok(Math.abs(push(at(x)) - push(at(1))) < 1e-9);
+    assert.equal(at(x).pi, at(1).pi);
+  }
+  // a car saved before this existed, and one without a bottle
+  const old = newCar('raijin', { parts: { nos: 3 } });
+  delete old.gearing.nos;
+  assert.equal(specsOf(old, spec('raijin')).nosTime, at(1).nosTime);
+  assert.equal(S('raijin', { gearing: { nos: hard } }).nosTime, 0);
+  // neither end is the answer for every car
+  const best = pool
+    .filter((_, i) => i % 6 === 0)
+    .map((c) => [long, 1, hard].map((x) => cleanRun(at(x, c.id)).et))
+    .map((e) => e.indexOf(Math.min(...e)));
+  assert.ok(new Set(best).size > 1, best.join());
+});
+
+test('the needle of the phone dial trembles only in the red, and is back before the next gear is in', () => {
+  for (const [id, parts] of [
+    ['raiden', {}],
+    ['raiden', { transmission: 3 }],
+  ]) {
+    const c = new DragCar(S(id, { parts })),
+      s = c.s,
+      needle = new Needle();
+    c.launched = true;
+    c.v = 14;
+    let shifts = 0,
+      shook = 0,
+      t = 0;
+    while (shifts < 3 && t < 20) {
+      c.step(STEP, 1);
+      t += STEP;
+      let n = needle.read(c, t * 1000);
+      const red = c.rpm > s.redline * TUNING.over;
+      if (!red) assert.equal(n.shake, 0);
+      if (n.shake) shook++;
+      assert.ok(Math.abs(n.shake) <= DIAL.shake + DIAL.more);
+      if (c.shiftT <= 0 && c.rpm > s.redline * 0.97) {
+        const from = n.rpm;
+        c.shift(1);
+        shifts++;
+        n = needle.read(c, t * 1000);
+        assert.ok(n.kick > 0.99 && Math.abs(n.rpm - from) < 1, 'the sweep starts where the needle was');
+        let back = 0;
+        for (const all = c.shiftT; c.shiftT > 0;) {
+          c.step(STEP, 1);
+          t += STEP;
+          n = needle.read(c, t * 1000);
+          if (!back && n.kick === 0) back = c.shiftT / all;
+        }
+        assert.ok(back > 0, `${id}: the needle was still moving when the gear was in`);
+        assert.equal(Math.round(n.rpm), Math.round(c.rpm));
+      }
+    }
+    assert.equal(shifts, 3);
+    assert.ok(shook > 0);
+  }
 });

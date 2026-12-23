@@ -23,6 +23,44 @@ import bastion from './scans/bastion.bin';
 import orrery from './scans/orrery.bin';
 import hati from './scans/hati.bin';
 import munja from './scans/munja.bin';
+import grizzly from './scans/grizzly.bin';
+import battuta from './scans/battuta.bin';
+import wiesel from './scans/wiesel.bin';
+import ryusei from './scans/ryusei.bin';
+import gepard from './scans/gepard.bin';
+import mallard from './scans/mallard.bin';
+import obsidian from './scans/obsidian.bin';
+import scarlatto from './scans/scarlatto.bin';
+import bufera from './scans/bufera.bin';
+import rattler from './scans/rattler.bin';
+import vesta from './scans/vesta.bin';
+import terrier from './scans/terrier.bin';
+import narae from './scans/narae.bin';
+import liberty from './scans/liberty.bin';
+import fenrir from './scans/fenrir.bin';
+import autan from './scans/autan.bin';
+import anvil from './scans/anvil.bin';
+import suzaku from './scans/suzaku.bin';
+import chinook from './scans/chinook.bin';
+import moccasin from './scans/moccasin.bin';
+import thornbury from './scans/thornbury.bin';
+import hachi from './scans/hachi.bin';
+import adler from './scans/adler.bin';
+import tsubasa from './scans/tsubasa.bin';
+import folgore from './scans/folgore.bin';
+import sterling from './scans/sterling.bin';
+import aurelio from './scans/aurelio.bin';
+import karwendel from './scans/karwendel.bin';
+import zenshi from './scans/zenshi.bin';
+import takumi from './scans/takumi.bin';
+import ardente from './scans/ardente.bin';
+import sonata from './scans/sonata.bin';
+import marlin from './scans/marlin.bin';
+import burrasca from './scans/burrasca.bin';
+import fjord from './scans/fjord.bin';
+import eisen from './scans/eisen.bin';
+import vulcano from './scans/vulcano.bin';
+import bronto from './scans/bronto.bin';
 import haneul from './scans/haneul.bin';
 import cometa from './scans/cometa.bin';
 import kodiak from './scans/kodiak.bin';
@@ -81,6 +119,44 @@ const FILES = {
     orrery,
     hati,
     munja,
+    grizzly,
+    battuta,
+    wiesel,
+    ryusei,
+    gepard,
+    mallard,
+    obsidian,
+    scarlatto,
+    bufera,
+    rattler,
+    vesta,
+    terrier,
+    narae,
+    liberty,
+    fenrir,
+    autan,
+    anvil,
+    suzaku,
+    chinook,
+    moccasin,
+    thornbury,
+    hachi,
+    adler,
+    tsubasa,
+    folgore,
+    sterling,
+    aurelio,
+    karwendel,
+    zenshi,
+    takumi,
+    ardente,
+    sonata,
+    marlin,
+    burrasca,
+    fjord,
+    eisen,
+    vulcano,
+    bronto,
     haneul,
     cometa,
     kodiak,

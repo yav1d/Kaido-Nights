@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, canvas } from '../engine/util.js';
-import { CARS } from '../cars/specs.js';
+import { BRANDS, CARS, fullName } from '../cars/specs.js';
 import { RaceManager, Driver, PHASE, TREE, cleanRun } from './race.js';
 import { QUARTER, STEP, TUNING, launchZone } from './physics.js';
 import { partOf, GEARING, newCar, specsOf, partsFor, bestPi, classUp } from './cardata.js';
 import { CarJuice, JUICE } from './juice.js';
+import { BOSSES, bossOf, bossCar, nextBoss, bossRefuses, bossWager } from './boss.js';
 import { Flares, chalkLine } from './flares.js';
+import { makeDial, ZONE } from './dial.js';
 import { DragCamera, DRAG_CAMERA } from './camera.js';
 import { TRACTION, DRIVE_NAME, driveOf } from './traction.js';
 import {
@@ -45,7 +47,7 @@ const SAVE = 'kaido-drag-v1',
   cash = (n) => '$' + Math.round(n).toLocaleString('en-US'),
   sec = (t) => (t === null || t === undefined ? '–' : t.toFixed(3)),
   FN = '"Saira Condensed","Arial Narrow",sans-serif',
-  TABS = { race: 'Race', parts: 'Parts', gearing: 'Gearing', garage: 'Garage', dealer: 'Dealer' };
+  TABS = { race: 'Race', bosses: 'Bosses', parts: 'Parts', gearing: 'Gearing', garage: 'Garage', dealer: 'Dealer' };
 
 export function createDrag(X) {
   const { scene, G, set, key, snd, cam, puff } = X,
@@ -76,7 +78,7 @@ export function createDrag(X) {
     bet = 0, // the cash stake; 0 until the player picks one, meaning the usual
     plan = {}, // parts being looked at but not bought: { part: level }
     look = null, // the car being looked at in the showroom: { id, color, state }
-    shop = { cls: '', sort: 'price', can: false },
+    shop = { cls: '', brand: '', sort: 'price', can: false },
     gasBtn = false,
     side = true,
     endT = 0,
@@ -91,9 +93,11 @@ export function createDrag(X) {
     flashAt = -1e9,
     smokeT = 0;
   const IDLE = { launched: false, acc: 0, nosOn: false, et: 0 };
-  // the player's car decides where the races are run
-  const place = () => stripFor(classOf(specs(garage.car).pi));
-  const D = { open: false, active: false, place };
+  // the player's car decides where the races are run, but a boss is always met in the tunnel
+  let met = false;
+  const home = () => stripFor(classOf(specs(garage.car).pi)),
+    place = () => (met ? 'flare' : home());
+  const D = { open: false, active: false, place: home, nextBoss: () => nextBoss(garage.bosses) };
   /* Flares burn on the lines of a strip that has them, in the lobby too. */
   function light() {
     if (!X.themes[place()].flares) return;
@@ -169,6 +173,7 @@ export function createDrag(X) {
       save();
     }
     top = 0;
+    met = false;
     X.busy(
       () => {
         show();
@@ -189,6 +194,7 @@ export function createDrag(X) {
     X.tint(id, color);
   }
   function show() {
+    met = false;
     D.leave();
     X.clearCars();
     X.loadTrack(place());
@@ -279,7 +285,7 @@ export function createDrag(X) {
     if (kind === 'pinks' && garage.cars.length < 2) kind = 'cash';
     // nobody without the money for the smallest bet is left standing: free races are always open
     if (kind === 'cash' && !wagerNow().can) kind = 'free';
-    $('ln').textContent = m.name;
+    $('ln').textContent = X.phone ? m.name : fullName(m);
     $('lpi').textContent = s.pi;
     const k = CLASSES.find((q) => q[0] === classOf(s.pi));
     $('lcls').textContent = k[0];
@@ -307,7 +313,8 @@ export function createDrag(X) {
       .join('');
     const at = $('lb').scrollTop;
     $('lb').innerHTML =
-      (note ? `<p class="lnote">${note}</p>` : '') + { race: rivals, parts, gearing, garage: cars, dealer }[tab](c, s, own);
+      (note ? `<p class="lnote">${note}</p>` : '') +
+      { race: rivals, bosses, parts, gearing, garage: cars, dealer }[tab](c, s, own);
     $('lb').scrollTop = at;
     const fitting = tab === 'parts' && Object.keys(plan).length > 0;
     $('lbuy').hidden = !fitting && (tab !== 'dealer' || !look);
@@ -360,7 +367,8 @@ export function createDrag(X) {
     oddsT = 0;
   const rivalRuns = new WeakMap();
   const myKey = () => JSON.stringify([garage.car.model, garage.car.parts, garage.car.gearing]);
-  const oddsOf = (r) => (myRuns.t && myRuns.key === myKey() && rivalRuns.has(r) ? levelFor(chance(myRuns.t, rivalRuns.get(r))) : null);
+  const oddsOf = (r) =>
+    myRuns.t && myRuns.key === myKey() && rivalRuns.has(r) ? levelFor(chance(myRuns.t, rivalRuns.get(r))) : null;
   const rated = (r) => {
     const [, tone, says] = oddsOf(r) || [0, '', '&nbsp;'];
     return `<strong class="odds ${tone}">${r.pi}<small>${says}</small></strong>`;
@@ -368,14 +376,50 @@ export function createDrag(X) {
   function fillOdds() {
     clearTimeout(oddsT);
     oddsT = setTimeout(() => {
-      const i = lobby.findIndex((r) => !oddsOf(r));
-      if (i < 0 || !D.open || tab !== 'race') return;
-      const r = lobby[i];
+      const list = { race: lobby, bosses: crew }[tab] || [],
+        r = list.find((q) => !oddsOf(q));
+      if (!r || !D.open) return;
       if (myRuns.key !== myKey()) myRuns = { key: myKey(), t: playerTimes(specs(garage.car)) };
       else rivalRuns.set(r, rivalTimes(specs(r.car), r.skill));
-      document.querySelectorAll('#lrv .odds').forEach((e, k) => lobby[k] && (e.outerHTML = rated(lobby[k])));
+      document.querySelectorAll('#lrv .odds').forEach((e, k) => list[k] && (e.outerHTML = rated(list[k])));
       fillOdds();
     }, 16);
+  }
+  // the bosses as rivals; their cars are put together once, so their odds are kept too
+  const crew = BOSSES.map((b) => ({ name: b.name, car: bossCar(b), pi: b.pi, skill: b.skill, boss: b.id }));
+  function bosses(c, s) {
+    fillOdds();
+    const next = nextBoss(garage.bosses),
+      cls = classOf(s.pi);
+    return (
+      `<p class="lsub lsays">${next ? `<b>${next.name}</b> “${next.says}”` : '<b>The tunnel is yours.</b> Every boss is beaten. Race them again for fun.'}</p>` +
+      `<div class="lriv lboss" id="lrv">${crew
+        .map((r, i) => {
+          const b = BOSSES[i],
+            m = model(r.car.model),
+            w = bossWager(b, garage.bosses),
+            won = garage.bosses.includes(b.id),
+            no = bossRefuses(b, garage.bosses, cls);
+          return `<div class="pic ${won ? 'won' : no === 'locked' ? 'shut' : ''}">${pic(m.id)}<b><i style="background:${CLASSES.find((k) => k[0] === b.cls)[2]}">${b.cls}</i>${b.name}</b><span>${m.name}, ${specs(r.car).hp} hp</span><span class="up">${
+            won ? `Beaten. A win pays ${cash(w.prize)}` : w.trophy ? 'Win the car' : `Win ${cash(w.prize)}`
+          }</span>${rated(r)}<button data-dbo="${b.id}" ${no ? 'disabled' : ''}>${
+            no === 'locked'
+              ? `Beat ${BOSSES[i - 1].name} first`
+              : no
+                ? `Class ${b.cls}${i ? ' or lower' : ''} only`
+                : won
+                  ? 'Race again'
+                  : 'Race'
+          }</button></div>`;
+        })
+        .join('')}</div>` +
+      '<p class="lsub lrule">A boss race is free to enter. Your car may not be of a higher class than theirs. Taking parts off is free.</p>'
+    );
+  }
+  function meet(id) {
+    const b = bossOf(id);
+    if (bossRefuses(b, garage.bosses, classOf(specs(garage.car).pi))) return D.openLobby('bosses');
+    D.start({ ...crew[BOSSES.indexOf(b)], car: bossCar(b) }, bossWager(b, garage.bosses));
   }
   function foes(w) {
     fillOdds();
@@ -507,12 +551,20 @@ export function createDrag(X) {
     );
   }
   const kmh = (v) => `${Math.round(v * (set.mph ? 2.23694 : 3.6))} ${set.mph ? 'mph' : 'km/h'}`;
+  /** What a slider is set to, in words. The nitrous shows both things it trades. */
+  const setAt = (k, c, s) =>
+    k !== 'nos'
+      ? Math.round(c.gearing[k] * 100) + '%'
+      : s.nosTime
+        ? `+${Math.round((s.nosMul - 1) * 100)}% for ${s.nosTime.toFixed(1)} s`
+        : 'Not fitted: see Parts';
   function gearing(c, s) {
-    const slider = (k, n, a, b) =>
-      `<label class="lsl"><b>${n}</b><span>${a}</span><input type="range" data-dg="${k}" min="${GEARING[k][0]}" max="${GEARING[k][1]}" step="0.01" value="${c.gearing[k]}"><span>${b}</span><i>${Math.round(c.gearing[k] * 100)}%</i></label>`;
+    const slider = (k, n, a, b, off) =>
+      `<label class="lsl${off ? ' off' : ''}"><b>${n}</b><span>${a}</span><input type="range" data-dg="${k}" min="${GEARING[k][0]}" max="${GEARING[k][1]}" step="0.01" value="${c.gearing[k] ?? 1}" ${off ? 'disabled' : ''}><span>${b}</span><i>${setAt(k, c, s)}</i></label>`;
     return (
       slider('final', 'Final drive', 'Top speed', 'Acceleration') +
       (s.ev ? '' : slider('first', 'First gear', 'Longer', 'Shorter')) +
+      slider('nos', partOf(model(c.model), 'nos').name, 'More time', 'More power', !s.nosTime) +
       `<ul class="lgears">${s.gears
         .map((g, i) => {
           const v = ((s.redline / 9.5493) * s.radius) / (g * s.final);
@@ -520,8 +572,8 @@ export function createDrag(X) {
         })
         .join('')}</ul>` +
       (s.ev
-        ? '<p class="lsub">One gear does it all, so the launch decides the run. A shorter final drive pulls harder off the line but runs out of speed sooner. Compare test runs. Gearing never changes your rating.</p>'
-        : '<p class="lsub">Speeds are where each gear hits the redline. A light, low-power car is usually quicker with a shorter final drive. A powerful one is usually quicker with a longer final drive and first gear, because it spins its tires less and shifts less. Change one at a time and compare test runs. Gearing never changes your rating.</p>') +
+        ? '<p class="lsub">One gear does it all, so the launch decides the run. A shorter final drive pulls harder off the line but runs out of speed sooner. The boost holds the same total push however you set it. Compare test runs. None of this changes your rating.</p>'
+        : '<p class="lsub"><span class="more">Speeds are where each gear hits the redline. Light, low-power cars usually want a shorter final drive, powerful ones a longer final drive and first gear.</span> Too much nitrous at once spins the tires. Compare test runs. None of this changes your rating.</p>') +
       '<div class="lrow"><button class="ghost" data-da="test">Test run, no stake</button><button class="ghost" data-da="regear">Back to standard</button></div>'
     );
   }
@@ -546,13 +598,18 @@ export function createDrag(X) {
       has = new Set(all.map((q) => classOf(q.pi))),
       deal = onOffer(),
       shown = all
-        .filter((q) => (!shop.cls || classOf(q.pi) === shop.cls) && (!shop.can || q.ask <= garage.cash))
+        .filter(
+          (q) =>
+            (!shop.cls || classOf(q.pi) === shop.cls) &&
+            (!shop.brand || q.c.brand === shop.brand) &&
+            (!shop.can || q.ask <= garage.cash),
+        )
         .sort(
           {
             price: (a, b) => a.ask - b.ask,
             dear: (a, b) => b.ask - a.ask,
             rating: (a, b) => b.pi - a.pi,
-            name: (a, b) => (a.c.name < b.c.name ? -1 : 1),
+            name: (a, b) => (fullName(a.c) < fullName(b.c) ? -1 : 1),
           }[shop.sort],
         )
         // the car on offer leads the list
@@ -568,6 +625,9 @@ export function createDrag(X) {
         .join(
           '',
         )}</div><button class="tick ${shop.can ? 'on' : ''}" data-da="can" aria-pressed="${shop.can}">I can afford</button>` +
+      `<select data-brand aria-label="Brand"><option value="">All brands</option>${BRANDS.map(
+        (b) => `<option${b === shop.brand ? ' selected' : ''}>${b}</option>`,
+      ).join('')}</select>` +
       `<select data-sort aria-label="Sort by">${Object.entries({
         price: 'Lowest price',
         dear: 'Highest price',
@@ -584,7 +644,7 @@ export function createDrag(X) {
                 cut = ask < list;
               return `<button data-dv="${c.id}" class="${look?.id === c.id ? 'on' : ''} ${ask > garage.cash ? 'dear' : ''}">${pic(c.id)}<em style="background:${k[2]}">${k[0]}<i>${pi}</i></em>${
                 cut ? `<u>${MONEY.offer * 100}% off</u>` : n ? '<u class="mine">Owned</u>' : ''
-              }<b>${c.name}</b><span>${Math.round(c.eng.kw * 1.341)} hp, ${DRIVE_NAME[driveOf(c)]}</span><strong>${cash(ask)}${cut ? `<s>${cash(list)}</s>` : ''}</strong></button>`;
+              }<b><small>${c.brand}</small>${c.name}</b><span>${Math.round(c.eng.kw * 1.341)} hp, ${DRIVE_NAME[driveOf(c)]}</span><strong>${cash(ask)}${cut ? `<s>${cash(list)}</s>` : ''}</strong></button>`;
             })
             .join('')}</div>${pager}`
         : '<p class="lsub">No car fits. Win a race or two, or clear the filters.</p>')
@@ -597,7 +657,7 @@ export function createDrag(X) {
       price = ask(m.id),
       left = garage.cash - price;
     return (
-      `<div><h2>${m.name}</h2><p>${m.tag}</p><div class="dots">${[...new Set([m.color, ...(m.colors || [])])]
+      `<div><h2>${fullName(m)}</h2><p>${m.tag}</p><div class="dots">${[...new Set([m.color, ...(m.colors || [])])]
         .map(
           (q) =>
             `<button data-dc="${q}" style="background:${q}" class="${q === look.color ? 'on' : ''}" aria-label="Color ${q}"></button>`,
@@ -641,7 +701,8 @@ export function createDrag(X) {
       top = +d.db;
       lobby = makeLobby(top, pool());
       render();
-    } else if (d.dr) {
+    } else if (d.dbo) meet(d.dbo);
+    else if (d.dr) {
       const w = wagerNow(),
         r = lobby[+d.dr];
       D.start(r, { cash: { cash: agreed(w.bet, r) }, free: freeRace(top), pinks: { pink: true } }[kind]);
@@ -677,14 +738,14 @@ export function createDrag(X) {
       render();
     } else if (d.da === 'fit') {
       const was = classOf(specs(garage.car).pi),
-        from = place();
+        from = home();
       if (garage.fitAll(garage.car, plan)) {
         plan = {};
         save();
         const is = classOf(specs(garage.car).pi);
-        note = `Fitted. The ${model(garage.car.model).name} is ${is === was ? 'still' : 'now'} class ${is}.${place() === from ? '' : ` Its races are now at the ${X.themes[place()].name}.`}`;
+        note = `Fitted. The ${model(garage.car.model).name} is ${is === was ? 'still' : 'now'} class ${is}.${home() === from ? '' : ` Its races are now at the ${X.themes[home()].name}.`}`;
         $('lb').scrollTop = 0;
-        if (place() !== from) return (swap(), true);
+        if (home() !== from) return (swap(), true);
       }
       render();
     } else if (d.du) {
@@ -723,7 +784,7 @@ export function createDrag(X) {
       render();
     } else if (d.da === 'test') D.start(null, null);
     else if (d.da === 'regear') {
-      garage.car.gearing = { final: 1, first: 1 };
+      garage.car.gearing = { final: 1, first: 1, nos: 1 };
       save();
       render();
     } else if (d.da === 'lobby') D.openLobby();
@@ -740,6 +801,12 @@ export function createDrag(X) {
       rebet();
       return true;
     }
+    if (q.brand !== undefined) {
+      shop.brand = e.target.selectedIndex ? e.target.value : '';
+      page = 0;
+      render();
+      return true;
+    }
     if (q.sort !== undefined) {
       shop.sort = e.target.value;
       page = 0;
@@ -752,7 +819,7 @@ export function createDrag(X) {
     const box = document.createElement('div');
     box.innerHTML = gearing(garage.car, specs(garage.car));
     document.querySelector('.lgears').innerHTML = box.querySelector('.lgears').innerHTML;
-    e.target.parentElement.querySelector('i').textContent = Math.round(+e.target.value * 100) + '%';
+    e.target.parentElement.querySelector('i').textContent = setAt(k, garage.car, specs(garage.car));
     save();
     return true;
   };
@@ -774,6 +841,7 @@ export function createDrag(X) {
       return;
     }
     save();
+    met = !!foe.boss;
     snd.start();
     X.busy(() => begin(c, foe, wager), [c.model, foe.car.model], place());
   };
@@ -787,7 +855,10 @@ export function createDrag(X) {
     X.loadTrack(place());
     X.noTraffic();
     mine = { me: specs(c), rival: specs(foe.car), foe, wager, model: c.model };
-    race = new RaceManager(mine.me, mine.rival, new Driver(foe.skill));
+    // a boss never jumps the lights: they are beaten on the strip or not at all
+    let driver = new Driver(foe.skill);
+    while (foe.boss && driver.react < 0) driver = new Driver(foe.skill);
+    race = new RaceManager(mine.me, mine.rival, driver);
     const a = X.actor(c.model, STRIP.start, 1),
       b = X.actor(foe.car.model, STRIP.start, 0, true);
     a.me = true;
@@ -818,7 +889,15 @@ export function createDrag(X) {
     $('dnosn').textContent = mine.me.ev ? 'Power boost' : 'Nitrous';
     X.fresh();
     $('dfoe').innerHTML = `<b>${foe.name}</b> ${model(foe.car.model).name}, ${mine.rival.pi}`;
-    $('dstake').textContent = !wager ? 'Test run' : wager.pink ? 'Pink slips' : wager.free ? 'Free race' : cash(wager.cash);
+    $('dstake').textContent = !wager
+      ? 'Test run'
+      : wager.pink
+        ? 'Pink slips'
+        : foe.boss
+          ? 'Boss race'
+          : wager.free
+            ? 'Free race'
+            : cash(wager.cash);
     $('drag').classList.remove('away', 'off');
     msg(ready(), '', 1);
   }
@@ -965,7 +1044,9 @@ export function createDrag(X) {
     X.quiet();
     $('sres').textContent = mine.wager
       ? r.won
-        ? 'You won'
+        ? paid?.boss
+          ? `${mine.foe.name} is beaten`
+          : 'You won'
         : 'You lost'
       : r.me.foul
         ? 'False start'
@@ -984,16 +1065,21 @@ export function createDrag(X) {
           : r.me.total && r.rival.total
             ? `${r.won ? 'Ahead' : 'Behind'} by ${Math.abs(r.me.total - r.rival.total).toFixed(3)} s at the line.`
             : '';
-    $('swhy').textContent = why;
+    $('swhy').textContent = paid?.boss ? `${why} “${bossOf(paid.boss).lost}”` : why;
+    const next = paid?.boss && nextBoss(garage.bosses);
     $('spaid').textContent = !paid
       ? ''
-      : paid.pink
-        ? r.won
+      : paid.boss
+        ? paid.car
           ? `The ${model(paid.car.model).name} is yours. It is in your garage.`
-          : `Your ${model(paid.car.model).name} now belongs to ${mine.foe.name}.`
-        : paid.cash
-          ? `${paid.cash < 0 ? '−' : '+'}${cash(Math.abs(paid.cash))}`
-          : 'No bet, nothing lost. Finish the run to earn cash and XP.';
+          : `+${cash(paid.cash)}. Next: ${next.name}, class ${next.cls}`
+        : paid.pink
+          ? r.won
+            ? `The ${model(paid.car.model).name} is yours. It is in your garage.`
+            : `Your ${model(paid.car.model).name} now belongs to ${mine.foe.name}.`
+          : paid.cash
+            ? `${paid.cash < 0 ? '−' : '+'}${cash(Math.abs(paid.cash))}`
+            : 'No bet, nothing lost. Finish the run to earn cash and XP.';
     const lv = levelOf(garage.xp);
     $('sxp').hidden = !paid;
     if (paid)
@@ -1027,13 +1113,15 @@ export function createDrag(X) {
     $('sbest').textContent = garage.best[mine.model] ? `Best quarter mile in this car: ${sec(garage.best[mine.model])} s` : '';
     // a pink slip race cannot be run again: one of the two cars has changed hands
     const again = $('sagain');
-    again.hidden = !!mine.wager?.pink;
+    // and a beaten boss is met again from the lobby
+    again.hidden = !!mine.wager?.pink || !!paid?.boss;
     again.textContent = mine.wager ? (mine.wager.free ? 'Free rematch' : `Rematch for ${cash(mine.wager.cash)}`) : 'Run again';
     X.setUI('slipres');
   };
   /** The same rival for the same stake. Without the money for it, the garage says so instead. */
   D.rematch = () => {
     const { foe, wager } = mine;
+    if (foe.boss) return meet(foe.boss);
     if (wager && garage.refuse(wager)) {
       D.openLobby();
       note = garage.refuse(wager) + '.';
@@ -1258,7 +1346,8 @@ export function createDrag(X) {
     if (e._t !== t) e.innerHTML = e._t = t;
   };
   const cv = $('dtach'),
-    g = cv.getContext('2d');
+    g = cv.getContext('2d'),
+    dial = X.phone && makeDial(cv, matchMedia('(prefers-reduced-motion: reduce)').matches);
   D.hud = () => {
     if (!race) return;
     const c = race.me.car,
@@ -1297,14 +1386,19 @@ export function createDrag(X) {
     nb.toggle('live', c.nosOn);
     nb.toggle('done', c.nosLeft <= 0 || c.blown);
     $('dnosl').style.transform = `scaleX(${s.nosTime ? c.nosLeft / s.nosTime : 0})`;
-    tach(c, s);
+    if (dial)
+      dial(c, {
+        speed: kmh(c.launched ? c.v : 0).split(' ')[0],
+        unit: set.mph ? 'mph' : 'km/h',
+        flash: clamp(1 - (performance.now() - flashAt) / 420),
+      });
+    else tach(c, s);
   };
-  /* The rev counter. Each zone is an arc from one share of the scale to another:
+  /* The rev counter; a phone has its own, in dial.js. Each zone is an arc from one share of the scale to another:
        yellow  85 to 92 percent of redline   a clean shift
        green   92 to 95                      a perfect one
        red     95 and up                     the limiter, and engine damage
      and the whole ring lights up in the colour of the zone the needle is in.                       */
-  const ZONE = { amber: '#ffb01f', green: '#35ff77', red: '#ff2f22' };
   function tach(c, s) {
     const W = cv.width,
       x = W / 2,

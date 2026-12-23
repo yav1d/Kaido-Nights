@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CarLoader } from '../src/garage/loader.js';
 import { choose, classOf, brackets, rowsInView } from '../src/garage/filter.js';
+import { CARS } from '../src/cars/specs.js';
 
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 const list = 'abcdefgh'.split('');
@@ -92,6 +93,15 @@ test('filters by class, bracket, type and text together', () => {
   assert.deepEqual(names({ text: 'gr aku' }), ['Akuma']);
   assert.deepEqual(names({ text: 'nothing' }), []);
 });
+test('filters by brand, and finds a car by it', () => {
+  const l = [
+    { brand: 'Porch', name: 'Career', pi: 1500, cat: 'super' },
+    { brand: 'Fjord', name: 'Mustard', pi: 1500, cat: 'muscle' },
+  ];
+  assert.deepEqual(choose(l, { brand: 'Porch' }), [l[0]]);
+  assert.deepEqual(choose(l, { text: 'fjord' }), [l[1]]);
+  assert.deepEqual(choose(l, { sort: 'name' }), [l[1], l[0]]);
+});
 test('sorts by rating, name and recent, and either way round', () => {
   assert.equal(names({ sort: 'rating' })[0], 'Hati');
   assert.equal(names({ sort: 'rating', flip: true })[0], 'Brisa');
@@ -111,4 +121,20 @@ test('a long list needs only the rows in view', () => {
   assert.deepEqual(rowsInView(0, 800, 200, 1000), [0, 4]);
   assert.deepEqual(rowsInView(100000, 800, 200, 1000), [499, 504]);
   assert.deepEqual(rowsInView(199600, 800, 200, 1000), [997, 999]);
+});
+
+test('from every driver seat the road shows above the dashboard', () => {
+  const at = (line, d) => {
+    const i = Math.max(
+        1,
+        line.findIndex((q) => q[0] >= d),
+      ),
+      [a, b] = [line[i - 1], line[i]];
+    return a[1] + ((b[1] - a[1]) * (d - a[0])) / (b[0] - a[0]);
+  };
+  for (const c of CARS.filter((q) => q.cat)) {
+    // as carmodel.js places the driver's eyes
+    const eye = at(c.top, c.roofF + 0.3) - (c.eyeD || 0.19);
+    assert.ok(eye > at(c.top, c.cowl) + 0.03, c.id);
+  }
 });

@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clamp, lerp, smooth, damp, rng, canvas, softRect } from './engine/util.js';
 import { Track } from './world/track.js';
 import { DS, layOut } from './world/course.js';
-import { CARS, CATS, TRAFFIC } from './cars/specs.js';
+import { BRANDS, CARS, CATS, TRAFFIC, fullName } from './cars/specs.js';
 import { needScans, freeScan, scanReady } from './cars/scan.js';
 import { FILL, AMB } from './cars/cabin.js';
 import { PLATES, drawPlate, cleanText } from './cars/plates.js';
@@ -1112,7 +1112,8 @@ function drive(a, th, br, nos, dt, manual) {
   let F =
     a.shift > 0 || cut
       ? 0
-      : (th * e.tq * torque(e, a.rpm / e.red) * (e.ev ? 1 : 0.62 + 0.38 * a.boost) * g[a.gear - 1] * e.fd * 0.88 * (c.eff || 1)) / c.wheelR;
+      : (th * e.tq * torque(e, a.rpm / e.red) * (e.ev ? 1 : 0.62 + 0.38 * a.boost) * g[a.gear - 1] * e.fd * 0.88 * (c.eff || 1)) /
+        c.wheelR;
   if (nos) F += c.mass * (c.nosPush || 4.6);
   // the calm air behind another car, and the surge on pulling out of it
   if (th > 0) F += c.mass * ((a.tow || 0) * 1.1 + (a.sling > 0 ? 3.4 : 0));
@@ -1124,7 +1125,10 @@ function drive(a, th, br, nos, dt, manual) {
     over = Math.max(0, kap * a.v * a.v - grip * 1.12);
   a.over = over;
   a.bite = grip * 1.12;
-  a.acc = F / c.mass - (D / c.mass) * (a.v > 0.3 ? 1 : 0) - br * grip * 0.98 * (a.v > 0.2 ? 1 : 0) -
+  a.acc =
+    F / c.mass -
+    (D / c.mass) * (a.v > 0.3 ? 1 : 0) -
+    br * grip * 0.98 * (a.v > 0.2 ? 1 : 0) -
     // where there are real corners sliding does not slow you like braking does: it carries you wide
     (theme.course ? Math.min(over * 0.35, 3.5) : Math.min(over * 1.5, 11));
   a.v = Math.max(0, a.v + a.acc * dt);
@@ -1364,7 +1368,11 @@ function spawn(t, s, dirn = 1) {
 function bends(t, dt) {
   t.want ||= t.v0;
   const r = track.at(t.s, {}).k;
-  t.v0 = Math.min(t.want, pace(t.s, clamp(t.lat, world.L, world.R), 6.5, 3, 60, t.dir) * (t.dir < 0 && !theme.two ? 1 / Math.max(0.5, 1 - r * t.lat) : 1));
+  t.v0 = Math.min(
+    t.want,
+    pace(t.s, clamp(t.lat, world.L, world.R), 6.5, 3, 60, t.dir) *
+      (t.dir < 0 && !theme.two ? 1 / Math.max(0.5, 1 - r * t.lat) : 1),
+  );
   if (t.v > t.v0 + 3) t.v -= 7 * dt;
 }
 function initTraffic(s0) {
@@ -2050,7 +2058,13 @@ function ai(a, dt) {
     let g = look,
       lead = null;
     for (const o of G.all)
-      if (o !== a && o.dir !== -1 && !(slips && o !== p) && (o.lane === l || Math.abs(o.lat - laneX(l)) < a.hw + o.hw) && o.s > a.s - 1) {
+      if (
+        o !== a &&
+        o.dir !== -1 &&
+        !(slips && o !== p) &&
+        (o.lane === l || Math.abs(o.lat - laneX(l)) < a.hw + o.hw) &&
+        o.s > a.s - 1
+      ) {
         const d = o.s - a.s - o.hl - a.hl + Math.max(0, o.v - a.v + 4) * 2.2;
         if (d < g) {
           g = d;
@@ -2073,7 +2087,13 @@ function ai(a, dt) {
       const [g, o] = gapIn(0);
       // the better the driver, the smaller the gap they dare to use
       const dare = clamp((a.skill - 0.8) / 0.4);
-      if (o && g < 26 + 14 * dare && o.v < a.v + 3 + 6 * dare && !busy(1, lerp(14, 6, dare), lerp(26, 14, dare)) && clear(lerp(5, 2.6, dare)))
+      if (
+        o &&
+        g < 26 + 14 * dare &&
+        o.v < a.v + 3 + 6 * dare &&
+        !busy(1, lerp(14, 6, dare), lerp(26, 14, dare)) &&
+        clear(lerp(5, 2.6, dare))
+      )
         a.lane = 1;
     }
     for (const o of traffic)
@@ -2558,7 +2578,11 @@ function camera(dt) {
   }
   camS.fov = damp(
     camS.fov,
-    (c === 2 ? 70 : c === 3 ? 64 : PHONE ? 50 : 54) + clamp(v / 90) * (PHONE && c < 2 ? 9 : 15) + (p.nosOn ? 7 : 0) + (p.sling > 0 ? 5 : 0) - (p.tow || 0) * 2,
+    (c === 2 ? 70 : c === 3 ? 64 : PHONE ? 50 : 54) +
+      clamp(v / 90) * (PHONE && c < 2 ? 9 : 15) +
+      (p.nosOn ? 7 : 0) +
+      (p.sling > 0 ? 5 : 0) -
+      (p.tow || 0) * 2,
     4,
     dt,
   );
@@ -2595,7 +2619,13 @@ function camera(dt) {
     cam.position.copy(tv);
     p.g.getWorldQuaternion(tq);
     cam.quaternion.copy(tq);
-    cam.rotateY(back ? Math.PI * 0.92 : -clamp(p.latV, -8, 8) * 0.011 - clamp(track.bend(p.s + (theme.course ? 14 : 30), p.lat) * 14, -0.42, 0.42) + p.slide * 0.72);
+    cam.rotateY(
+      back
+        ? Math.PI * 0.92
+        : -clamp(p.latV, -8, 8) * 0.011 -
+            clamp(track.bend(p.s + (theme.course ? 14 : 30), p.lat) * 14, -0.42, 0.42) +
+            p.slide * 0.72,
+    );
     cam.rotateX(c === 2 ? -0.045 : -0.02);
     cam.rotateY(clamp(G.fy || 0, -2.2, 2.2));
     cam.rotateX(G.fp || 0);
@@ -3473,7 +3503,8 @@ function roadMap(g, p, key, [x0, y0, x1, y1], { edge, road, me, rival, w }) {
     for (const f of track.lay.forks) {
       const a = Math.max(s0, f.a + l * track.lay.len),
         b = Math.min(s1, f.b + l * track.lay.len);
-      if (a < b) for (const d of [-1, 1]) for (let i = 0; i <= 40; i++) g[i ? 'lineTo' : 'moveTo'](...at(raw(lerp(a, b, i / 40), d)));
+      if (a < b)
+        for (const d of [-1, 1]) for (let i = 0; i <= 40; i++) g[i ? 'lineTo' : 'moveTo'](...at(raw(lerp(a, b, i / 40), d)));
     }
   g.lineWidth = w * 1.85;
   g.strokeStyle = edge;
@@ -3678,7 +3709,9 @@ function render(dt) {
   sparks.instanceMatrix.needsUpdate = true;
   const play = G.state !== 'menu',
     cab = play ? set.cam === 2 : G.gar === 'cabin' && !!p.u.interior,
-    mir = (play && Q[set.quality].mir && (set.cam === 2 || (set.cam === 3 && !PHONE)) && !key.KeyR && (set.hud || set.cam === 2)) || (!play && cab);
+    mir =
+      (play && Q[set.quality].mir && (set.cam === 2 || (set.cam === 3 && !PHONE)) && !key.KeyR && (set.hud || set.cam === 2)) ||
+      (!play && cab);
   if (mir && fr % Q[set.quality].mir === 0) {
     spot(p.s + 0.5, p.lat, 1.3, mcam.position);
     spot(p.s - 60, p.lat, 0.3, tv);
@@ -3837,13 +3870,13 @@ function credits() {
       const q = (c.credit || '').split('|');
       return q.length === 3
         ? row(
-            esc(c.name),
+            esc(fullName(c)),
             `${link('https://sketchfab.com/models/' + q[1], 'Original model')} by ${esc(q[0])}`,
             q[2] === 'std'
               ? link('https://sketchfab.com/licenses', 'Sketchfab Standard license')
               : link(`https://creativecommons.org/licenses/${q[2]}/4.0/`, `CC ${q[2].toUpperCase()} 4.0`),
           )
-        : row(esc(c.name), 'Maker of the original model not known', 'No license given');
+        : row(esc(fullName(c)), 'Maker of the original model not known', 'No license given');
     }),
     own = imported.filter((i) => i.spec.credit).map((i) => row(esc(i.spec.name), esc(i.spec.credit), ''));
   $('credl').innerHTML =
@@ -3882,7 +3915,7 @@ const statRows = (c) =>
 const isImp = (id) => imported.some((i) => i.spec.id === id);
 function renderMenu() {
   const c = tuned(specOf(set.car));
-  $('cname').textContent = c.name;
+  $('cname').textContent = fullName(c);
   $('ctag').textContent = c.tag;
   $('stats').innerHTML = statRows(c);
   $('garc').textContent = `(${lineup().length})`;
@@ -3893,7 +3926,15 @@ function renderMenu() {
     on = THEMES[tk];
   $('menu').style.setProperty('--ac', PREV[tk][1]);
   const cup = cupOn() ? cupNow() : null;
-  $('go').textContent = strip ? 'Open lobby' : cup ? (cup.uid === chosen() ? `Race ${cup.race + 1}` : 'Switch car') : cupOn() ? 'Enter' : 'Start';
+  $('go').textContent = strip
+    ? 'Open lobby'
+    : cup
+      ? cup.uid === chosen()
+        ? `Race ${cup.race + 1}`
+        : 'Switch car'
+      : cupOn()
+        ? 'Enter'
+        : 'Start';
   const card = $('tcard');
   card.disabled = strip || cupOn();
   card.children[0].src = SHOTS[tk] || '';
@@ -3915,7 +3956,9 @@ function renderMenu() {
         ? cupLine()
         : prizeLine(bt)
       : set.mode === 'drag'
-        ? 'Race for cash, XP or pink slips.'
+        ? D.nextBoss()
+          ? `Next boss: ${D.nextBoss().name}, class ${D.nextBoss().cls}.`
+          : 'Race for cash, XP or pink slips.'
         : 'Cash for cutting traffic. Chain it for more.';
 }
 /** What the menu says about the cup. */
@@ -3928,7 +3971,8 @@ function cupLine() {
       best = D.own().cups[c.id];
     return `${says}${c.name}: ${c.tracks.length} races. 1st wins ${money(p[0])}.${best ? ' Best ' + ord(best) + '.' : ''}`;
   }
-  if (cup.uid !== chosen()) return `Your ${cupOf(cup.id).name} is run in the ${specOf(D.own().cars.find((c) => c.uid === cup.uid).model).name}.`;
+  if (cup.uid !== chosen())
+    return `Your ${cupOf(cup.id).name} is run in the ${specOf(D.own().cars.find((c) => c.uid === cup.uid).model).name}.`;
   return `${says}Race ${cup.race + 1} of ${cupOf(cup.id).tracks.length}. You are ${ord(cupPlace(cup))} with ${cup.me.pts} points.`;
 }
 /** The rivals to come, each rating in the color of how hard they are to beat, the hardest first. */
@@ -3954,7 +3998,10 @@ function renderField() {
         .join('')
     : threat.map((q) => line(q.car, q.p)).join('');
   $('ftip').textContent = cup
-    ? `1st wins ${cupPrizes(cup.id, cup.pi).map(money).join(', 2nd ').replace(/, 2nd ([^,]*)$/, ' and 3rd $1')}.`
+    ? `1st wins ${cupPrizes(cup.id, cup.pi)
+        .map(money)
+        .join(', 2nd ')
+        .replace(/, 2nd ([^,]*)$/, ' and 3rd $1')}.`
     : 'Green is easy to beat, amber is even, red is hard. After every race you meet five others.';
   $('fquit').hidden = !cup;
   $('fquit').textContent = 'Leave cup';
@@ -4089,7 +4136,7 @@ function renderGarage() {
   if (imp && !['cars', 'tune'].includes(G.gar)) G.gar = 'cars';
   const t = G.gar;
   G.pl = t === 'plate';
-  $('gname').textContent = c.name;
+  $('gname').textContent = fullName(c);
   $('gtag').textContent = c.tag;
   $('gstats').innerHTML = statRows(c);
   $('tabs').innerHTML = Object.entries(TABS)
@@ -4114,19 +4161,32 @@ function renderGarage() {
   else if (t === 'cars') {
     const card = (k) =>
         `<button data-c="${esc(k.id)}" class="${k.id === set.car ? 'on' : ''}"><em style="background:${set.color[k.id] || k.color || '#888'}"></em><b>${esc(k.name)}</b><span>${Math.round(tuned(k).eng.kw * 1.341)} hp</span></button>`,
-      own = roster().filter((k) => isImp(k.id)),
-      C = { ...CATS, own: 'Your own' };
-    const inCat = (k) => (k === 'own' ? own : CARS.filter((q) => q.cat === k)),
+      C = groups();
+    const inCat = (k) => roster().filter((q) => groupOf(q) === k),
       add = '<button id="addb"><b>Add a car</b><span>Your own .glb model</span></button>';
     h =
-      '<div class="chips">' +
-      [['', 'All'], ...Object.entries(C)]
+      `<div class="chips by">${[
+        ['brand', 'By brand'],
+        ['type', 'By type'],
+      ]
         .map(
           ([k, n]) =>
-            `<button data-f="${k}" class="${(G.cat || '') === k ? 'on' : ''}" aria-pressed="${(G.cat || '') === k}">${n}</button>`,
+            `<button data-by="${k}" class="${(set.by || 'brand') === k ? 'on' : ''}" aria-pressed="${(set.by || 'brand') === k}">${n}</button>`,
         )
-        .join('') +
-      '</div>';
+        .join('')}` +
+      // a phone has no room for a button for each brand
+      (PHONE
+        ? `<select id="gcat" aria-label="Show">${[['', 'All cars'], ...Object.entries(C)]
+            .map(([k, n]) => `<option value="${k}"${(G.cat || '') === k ? ' selected' : ''}>${n}</option>`)
+            .join('')}</select></div>`
+        : '</div><div class="chips">' +
+          [['', 'All'], ...Object.entries(C)]
+            .map(
+              ([k, n]) =>
+                `<button data-f="${k}" class="${(G.cat || '') === k ? 'on' : ''}" aria-pressed="${(G.cat || '') === k}">${n}</button>`,
+            )
+            .join('') +
+          '</div>');
     for (const k in C)
       if (!G.cat || G.cat === k)
         h += `<h3>${C[k]}</h3><div class="cars">${inCat(k).map(card).join('')}${k === 'own' ? add : ''}</div>`;
@@ -4438,7 +4498,8 @@ const CarSpawnPoint = {
   get s() {
     return theme.show || 130;
   },
-  lane: () => (theme.lanes > 3 ? 2 : 1) };
+  lane: () => (theme.lanes > 3 ? 2 : 1),
+};
 function park(id) {
   clearCars();
   G.me = new Actor(id, CarSpawnPoint.s, CarSpawnPoint.lane());
@@ -4512,11 +4573,14 @@ function prune(keep) {
   const ids = keep.map((k) => k.replace('*', ''));
   for (const k of [...cache.keys()]) if (!keep.includes(k)) release(k, ids);
 }
+/** How the garage divides its list: by brand, or by type of car. Cars brought in stand on their own either way. */
+const groups = () => ({ ...(set.by === 'type' ? CATS : Object.fromEntries(BRANDS.map((b) => [b, b]))), own: 'Your own' }),
+  groupOf = (c) => (isImp(c.id) ? 'own' : set.by === 'type' ? c.cat : c.brand);
 /** The cars in the order the garage lists them: what left and right step through. */
 function browse() {
-  const k = (q) => (isImp(q.c.id) ? 'own' : q.c.cat),
+  const k = (q) => groupOf(q.c),
     all = lineup(),
-    l = owned() ? all : [...Object.keys(CATS), 'own'].flatMap((t) => all.filter((q) => k(q) === t)),
+    l = owned() ? all : Object.keys(groups()).flatMap((t) => all.filter((q) => k(q) === t)),
     f = G.gar
       ? G.cat && !owned()
         ? l.filter((q) => k(q) === G.cat)
@@ -4608,11 +4672,12 @@ const allCars = () =>
   lineup().map(({ key, own, c }) => ({
     key,
     id: c.id,
+    brand: c.brand,
     name: c.name,
     tag: c.tag,
     pi: ratingOf(c, own),
     cat: isImp(c.id) ? 'own' : c.cat,
-    sub: `${Math.round(tuned(c, own).eng.kw * 1.341)} hp, ${driveOf(c)}`,
+    sub: `${c.brand ? c.brand + ', ' : ''}${Math.round(tuned(c, own).eng.kw * 1.341)} hp, ${driveOf(c)}`,
     used: set.used[c.id] || 0,
   }));
 const openGrid = () => {
@@ -4896,12 +4961,21 @@ function results() {
   let cup = null;
   if (race) {
     if (G.cup) cup = cupScore(all.map((a) => (a === p ? -1 : a.n)));
-    pay = D.own().earn(cup ? 0 : G.prizes[pl - 1] || 0, Math.round(xpFor(true, { finished: true, perfect: 0, top: myPi() }) * ROAD.xp[pl - 1]));
+    pay = D.own().earn(
+      cup ? 0 : G.prizes[pl - 1] || 0,
+      Math.round(xpFor(true, { finished: true, perfect: 0, top: myPi() }) * ROAD.xp[pl - 1]),
+    );
     D.save();
     // a cup's prize may have brought a level of its own
     if (cup?.bonus) pay.bonus += cup.bonus;
   }
-  $('rt').textContent = cup?.over ? `${cupOf(G.cup.id).name}: ${ord(cup.place)}` : race ? (pl === 1 ? 'You won' : 'You finished ' + ord(pl)) : 'Cruise over';
+  $('rt').textContent = cup?.over
+    ? `${cupOf(G.cup.id).name}: ${ord(cup.place)}`
+    : race
+      ? pl === 1
+        ? 'You won'
+        : 'You finished ' + ord(pl)
+      : 'Cruise over';
   $('rl').innerHTML = race
     ? all
         .map(
@@ -4936,7 +5010,11 @@ function results() {
   $('again').hidden = !!cup?.over;
   $('rg').hidden = !race || !!cup;
   if (race && !cup) $('rg').innerHTML = `<i>Next rivals</i>${fieldRow()}`;
-  $('again').textContent = cup ? `Race ${G.cup.race + 1} of ${cupOf(G.cup.id).tracks.length}` : stakeNow() ? `Go again for ${money(stakeNow())}` : 'Go again';
+  $('again').textContent = cup
+    ? `Race ${G.cup.race + 1} of ${cupOf(G.cup.id).tracks.length}`
+    : stakeNow()
+      ? `Go again for ${money(stakeNow())}`
+      : 'Go again';
   setUI('results');
   quiet();
 }
@@ -5310,7 +5388,13 @@ document.addEventListener('click', async (e) => {
     }
   } else if (d.shop) D.openLobby(d.shop);
   else if (d.g) garage(d.g);
-  else if (d.f !== undefined) {
+  else if (d.by) {
+    set.by = d.by;
+    G.cat = '';
+    save();
+    renderGarage();
+    $('gb').scrollTop = 0;
+  } else if (d.f !== undefined) {
     G.cat = d.f;
     renderGarage();
     $('gb').scrollTop = 0;
@@ -5373,6 +5457,12 @@ $('gar').addEventListener('input', (e) => {
   if (k === 'paint') tint(set.car, e.target.value);
 });
 $('gar').addEventListener('change', (e) => {
+  if (e.target.id === 'gcat') {
+    G.cat = e.target.value;
+    renderGarage();
+    $('gb').scrollTop = 0;
+    return;
+  }
   const k = e.target.dataset?.x;
   if (k) {
     e.target.blur();
@@ -5395,7 +5485,8 @@ for (const t of ['dragover', 'drop'])
 /* ================= phone ================= */
 if (PHONE) {
   $('fullb').hidden = !FULL;
-  if (/Android/.test(navigator.userAgent)) $('uptip').textContent = 'If the picture does not turn, switch on Auto rotate in Quick settings.';
+  if (/Android/.test(navigator.userAgent))
+    $('uptip').textContent = 'If the picture does not turn, switch on Auto rotate in Quick settings.';
   if (FULL) $('upios').hidden = true;
   const as = (code) => ({ code, target: document.body, timeStamp: performance.now(), preventDefault() {} });
   pad = createPad(

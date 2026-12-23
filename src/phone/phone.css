@@ -732,6 +732,25 @@ body:not(.manual) #tp :is(.up, .down),
 .phone .race .lriv button {
   height: 60px;
 }
+/* bosses: all four and both lines of text on one screen */
+.phone .lboss {
+  display: grid;
+  grid-template-rows: repeat(4, 96px);
+  gap: 8px;
+}
+.phone .lboss > .pic {
+  grid-template-columns: 108px minmax(0, 1fr) auto 160px;
+  align-content: center;
+  column-gap: 12px;
+  margin: 0;
+  background: rgba(10, 8, 12, 0.34);
+}
+.phone .lboss .pic img {
+  width: 108px;
+}
+.phone .lboss button {
+  height: 60px;
+}
 /* parts */
 .phone .lkinds {
   display: flex;
@@ -778,14 +797,23 @@ body:not(.manual) #tp :is(.up, .down),
 }
 /* gearing */
 .phone .lsl {
-  padding: 6px 14px;
+  margin-bottom: 6px;
+  padding: 4px 14px 2px;
   border-radius: 10px;
   background: rgba(10, 8, 12, 0.34);
 }
 .phone .lgears {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 28px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0 22px;
+  margin-bottom: 4px;
+}
+.phone .lgears li {
+  grid-template-columns: 14px 1fr 88px;
+  gap: 6px;
+  height: 28px;
+}
+.phone [data-tab='gearing'] .more {
+  display: none;
 }
 .phone [data-tab='gearing'] #lb .lsub {
   font-size: 16px;
@@ -805,13 +833,17 @@ body:not(.manual) #tp :is(.up, .down),
 }
 .phone .lcars button {
   height: 172px;
-  padding: 4px 10px 8px;
+  padding: 4px 10px 5px;
   align-content: end;
   background: rgba(10, 8, 12, 0.34);
 }
 .phone .lcars img {
-  height: 66px;
-  margin-top: 16px;
+  height: 60px;
+  margin-top: 14px;
+}
+.phone .lcars b small {
+  font-size: 15px;
+  line-height: 1;
 }
 .phone .lcars :is(b, span),
 .phone [data-tab='garage'] .pic :is(b, span) {
@@ -894,8 +926,38 @@ body:not(.manual) #tp :is(.up, .down),
   min-width: 70px;
   text-align: center;
 }
+.phone .lpage {
+  overflow: hidden;
+}
+.phone #gcat {
+  flex: 1;
+  min-width: 0;
+  height: 50px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  background: #17131a;
+  color: #f3f1ee;
+  font:
+    600 18px Saira,
+    sans-serif;
+}
+.phone .lshop {
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.phone .lshop select {
+  flex: 0 1 200px;
+  padding: 0 6px;
+}
 .phone #lb .lshop .chips {
+  flex: 1 0 auto;
   gap: 6px;
+}
+.phone #lb .lshop .chips button {
+  min-width: 44px;
+  padding: 0 8px;
 }
 .phone .lshop :is(.chips button, .tick, select) {
   height: 50px;

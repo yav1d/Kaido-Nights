@@ -145,7 +145,7 @@ export function makeLobby(top, models, n = 4, rnd = Math.random) {
 /** The player's cars and money. Race mode drives the same cars; only cruise is open to every car in the game. */
 export class DragGarage {
   constructor(data) {
-    Object.assign(this, { cash: 5000, cars: [], active: '', xp: 0, wins: 0, losses: 0, best: {}, pending: null, cup: null, cups: {} }, data);
+    Object.assign(this, { cash: 5000, cars: [], active: '', xp: 0, wins: 0, losses: 0, best: {}, pending: null, cup: null, cups: {}, bosses: [] }, data);
     // cars saved before a part existed come without it
     for (const c of [...this.cars, this.pending?.rivalCar]) if (c) c.parts = { ...newCar(c.model).parts, ...c.parts };
   }
@@ -228,6 +228,7 @@ export class DragGarage {
     if (this.refuse(wager)) return false;
     this.pending = { pink: !!wager.pink, cash: wager.pink ? 0 : wager.cash, uid: this.car.uid, rivalCar };
     if (wager.free) Object.assign(this.pending, { free: true, prize: wager.prize, consolation: wager.consolation });
+    if (wager.boss) Object.assign(this.pending, { boss: wager.boss, trophy: !!wager.trophy });
     return true;
   }
   /** Pay out, and add the experience. `run` says how the player's own run went; an abandoned race has none.
@@ -262,6 +263,12 @@ export class DragGarage {
       if (p.free) out.cash = won ? p.prize : run.finished ? p.consolation : 0;
       else out.cash = won ? p.cash : 0 - Math.min(p.cash, this.cash);
       this.cash += out.cash;
+      // a boss is beaten once; the last one's car comes with it
+      if (p.boss && won && !this.bosses.includes(p.boss)) {
+        this.bosses.push(p.boss);
+        out.boss = p.boss;
+        if (p.trophy) this.cars.push((out.car = p.rivalCar));
+      }
     }
     this.xp += out.xp;
     out.level = levelOf(this.xp).level;
@@ -270,7 +277,7 @@ export class DragGarage {
     return out;
   }
   toJSON() {
-    const { cash, xp, cars, active, wins, losses, best, pending, cup, cups } = this;
-    return { cash, xp, cars, active, wins, losses, best, pending, cup, cups };
+    const { cash, xp, cars, active, wins, losses, best, pending, cup, cups, bosses } = this;
+    return { cash, xp, cars, active, wins, losses, best, pending, cup, cups, bosses };
   }
 }

@@ -1,5 +1,5 @@
 /* What the All Cars grid shows, and in which order. Plain functions over plain lists.
-   An item is { key, id, name, pi, cat, used, ... }: used is when it was last driven, 0 for never.               */
+   An item is { key, id, brand, name, pi, cat, used, ... }: used is when it was last driven, 0 for never.               */
 export const CLASSES = [
   // letter, lowest rating, colour of its badge
   ['D', 0, '#7d858d'],
@@ -32,19 +32,21 @@ const SORT = {
   name: () => 0,
   recent: (a, b) => (b.used || 0) - (a.used || 0),
 };
-/** @param f { text, cls: [letters], bracket: lowest rating or null, cat, sort, flip } */
-export function choose(items, { text = '', cls = [], bracket = null, cat = '', sort = 'rating', flip = false } = {}) {
+const full = (q) => (q.brand ? q.brand + ' ' : '') + q.name;
+/** @param f { text, cls: [letters], bracket: lowest rating or null, brand, cat, sort, flip } */
+export function choose(items, { text = '', cls = [], bracket = null, brand = '', cat = '', sort = 'rating', flip = false } = {}) {
   const words = plain(text).split(/\s+/).filter(Boolean),
     out = items.filter(
       (q) =>
         (!cls.length || cls.includes(classOf(q.pi))) &&
         (bracket === null || (q.pi >= bracket && q.pi <= bracket + STEP)) &&
+        (!brand || q.brand === brand) &&
         (!cat || q.cat === cat) &&
-        words.every((w) => plain(q.name + ' ' + (q.tag || '')).includes(w)),
+        words.every((w) => plain(full(q) + ' ' + (q.tag || '')).includes(w)),
     ),
     by = SORT[sort] || SORT.rating;
   // equal cars fall back to their names, so the order never jumps about
-  out.sort((a, b) => by(a, b) || a.name.localeCompare(b.name));
+  out.sort((a, b) => by(a, b) || full(a).localeCompare(full(b)));
   return flip ? out.reverse() : out;
 }
 /** Which rows a recycled list must hold: the ones in view and a few beyond each edge. */

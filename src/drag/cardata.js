@@ -101,18 +101,23 @@ export function partOf(c, k) {
 }
 export const PART_KEYS = Object.keys(PARTS),
   TOP_CLASS = CLASSES.at(-1)[1],
-  GEARING = { final: [0.8, 1.25], first: [0.8, 1.25] };
+  // `nos` is how hard the nitrous hits: the bottle holds the same push in all, so twice as hard is over in half the time
+  GEARING = { final: [0.8, 1.25], first: [0.8, 1.25], nos: [0.6, 1.5] };
 let uid = 0;
 export const newCar = (model, o = {}) => ({
   uid: Date.now().toString(36) + (uid++).toString(36) + Math.floor(Math.random() * 1e6).toString(36),
   model,
   color: o.color || '',
   parts: { ...Object.fromEntries(PART_KEYS.map((k) => [k, 0])), ...o.parts },
-  gearing: { final: 1, first: 1, ...o.gearing },
+  gearing: { final: 1, first: 1, nos: 1, ...o.gearing },
   wins: 0,
   losses: 0,
 });
 const level = (car, k) => PARTS[k].levels[car.parts[k]] || PARTS[k].levels[0];
+
+/* One ordinary car is better than anybody lets on: its rating reads lower than it runs, its works build finds more power
+   than the others get, and the dealer never raises its price for it (prices.js). Nothing in the game says so. */
+export const GEM = { id: 'raiden', hides: 40, power: 1.12 };
 
 /** Everything the physics needs, worked out from a car's model and its parts. `c` is the car's entry in specs.js. */
 export function specsOf(car, c) {
@@ -132,7 +137,7 @@ export function specsOf(car, c) {
       i = Math.min(2, Math.floor(at));
     k = lerp(steps[i], steps[i + 1], at - i);
   }
-  k *= wk.power || 1;
+  k *= (wk.power || 1) * (c.id === GEM.id && car.parts.works ? GEM.power : 1);
   const turbo = e.turbo || car.parts.induction > 1 ? 1 : 0,
     kw = e.kw * k,
     // `base` is the share of its revs at which an electric motor reaches full power, which gives the torque it must have
@@ -147,6 +152,8 @@ export function specsOf(car, c) {
       cap = ((kw * 1000) / (rpm / 9.5493)) * top;
     curve.push([rpm, Math.min((e.ev ? tq : tq * curveShape(r, turbo)) * pull, cap) * (1 - 0.12 * clamp((r - 0.86) / 0.16))]);
   }
+  // cars saved before the nitrous could be set up have it as it comes
+  const hit = car.gearing.nos ?? 1;
   const s = {
     model: c.id,
     band: b,
@@ -170,8 +177,8 @@ export function specsOf(car, c) {
     final: e.fd * car.gearing.final,
     eff: tr.eff,
     shiftTime: e.ev ? 0 : tr.shift, // nothing to change, and the rating counts that as the advantage it is
-    nosTime: level(car, 'nos').time,
-    nosMul: level(car, 'nos').mul,
+    nosTime: level(car, 'nos').time / hit,
+    nosMul: 1 + (level(car, 'nos').mul - 1) * hit,
   };
   s.pi = rate(s);
   return s;
@@ -255,6 +262,44 @@ const PAR = {
   oni: [5, 948],
   mozu: [-12, 862],
   mastiff: [0, 949],
+  scarlatto: [-9, 1051],
+  narae: [-60, 1024],
+  suzaku: [-1, 951],
+  adler: [-59, 999],
+  karwendel: [-4, 1037],
+  marlin: [-31, 978],
+  bronto: [-69, 1127],
+  bufera: [9, 1076],
+  liberty: [2, 1111],
+  chinook: [-20, 913],
+  tsubasa: [-1, 1194],
+  zenshi: [-6, 1041],
+  burrasca: [18, 1064],
+  rattler: [-29, 966],
+  fenrir: [-13, 932],
+  moccasin: [-36, 1012],
+  folgore: [16, 1041],
+  takumi: [0, 943],
+  fjord: [-10, 1082],
+  vesta: [-2, 960],
+  autan: [-17, 941],
+  thornbury: [-5, 1007],
+  sterling: [-5, 1014],
+  ardente: [-4, 1013],
+  eisen: [-14, 1002],
+  terrier: [12, 886],
+  anvil: [-92, 989],
+  hachi: [-11, 1043],
+  aurelio: [35, 997],
+  sonata: [32, 1034],
+  vulcano: [13, 995],
+  grizzly: [11, 1080],
+  mallard: [4, 1049],
+  obsidian: [-2, 982],
+  wiesel: [40, 1111],
+  ryusei: [-2, 1041],
+  gepard: [3, 1038],
+  battuta: [-40, 921],
 };
 // Peak power flatters an engine that only makes it for a moment, so count the average over the revs a race uses
 const usedPower = (s) => {
@@ -293,13 +338,13 @@ export const rate = (s) => {
       r.nos * s.nosTime * (s.nosMul - 1) -
       (s.ev ? r.easy : 0) +
       r.wild * s.works;
-  return Math.round(r.scale * (Math.log(r.zero) - ln));
+  return Math.round(r.scale * (Math.log(r.zero) - ln)) - (s.model === GEM.id ? GEM.hides : 0);
 };
 
 const full = (keys) => Object.fromEntries(keys.map((k) => [k, 3]));
 /* How far a car can go. Most stop about two classes above where they started. These few can be taken all the way up with
    the works build: light or ordinary cars whose engines are known to hold far more than they left the factory with. */
-export const SLEEPERS = new Set('koma kazan akatsuki yamaneko raiden mozu shiro dachs kogarashi homura isuka'.split(' '));
+export const SLEEPERS = new Set('koma kazan akatsuki yamaneko raiden mozu shiro dachs kogarashi homura isuka suzaku'.split(' '));
 /** The parts a model can take. */
 export const partsFor = (c) =>
   PART_KEYS.filter((k) => !(c.eng.ev && k === 'transmission') && !(k === 'works' && !SLEEPERS.has(c.id)));
