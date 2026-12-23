@@ -1,7 +1,6 @@
 # Kaido Nights
 
-3D highway racing game. [Play it in your browser](https://yav1d.github.io/Kaido-Nights/), or download
-`kaido-nights.html` and open it in Chrome or Edge. On an iPhone, open
+3D highway racing game. [Play it in your browser](https://yav1d.github.io/Kaido-Nights/) in Chrome or Edge. On an iPhone, open
 [the iPhone version](https://yav1d.github.io/Kaido-Nights/iphone.html) in Safari.
 
 ## Where things are
@@ -67,16 +66,17 @@ gearbox to manual, which adds + and − buttons. For full screen, tap Share, the
 
 Needs Node.js. Run `npm install` once, then `npm run build`. It writes three versions:
 
-- `kaido-nights.html`: one file with every car body inside (about 36 MB). Works offline.
+- `kaido-nights.html`: the computer version. It reads the car bodies and pictures from `src/`, so keep it beside that folder.
+  Browsers block that for a page opened by double-clicking, so open it through the web link or a local server.
 - `dist/index.html` plus `dist/scans/`, `dist/thumbs/` and `dist/shots/`: a small page that fetches each car body only when it
   is needed, behind a loading screen with a preview of the road. Serve the whole `dist` folder.
-- `iphone.html`: the iPhone version. It reads the car bodies and pictures from `src/`, so keep it beside that folder.
+- `iphone.html`: the iPhone version. It reads the same files from `src/`.
 
 ## 3D models
 
 Several car bodies come from Sketchfab models, converted and stripped of badges. Their authors and
 licenses are listed in the game's Credits tab (from the `credit` field in `src/cars/specs.js`).
-Some are licensed for non-commercial use only (CC BY-NC and CC BY-NC-SA). Four use the Sketchfab
+Some are licensed for non-commercial use only (CC BY-NC and CC BY-NC-SA). Six use the Sketchfab
 Standard license, which does not allow redistributing the model in a free download, so check those
 before sharing the game widely.
 

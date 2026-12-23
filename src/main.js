@@ -4,7 +4,7 @@ import { clamp, lerp, smooth, damp, rng, canvas, softRect } from './engine/util.
 import { Track } from './world/track.js';
 import { DS, layOut } from './world/course.js';
 import { CARS, CATS, TRAFFIC, fullName } from './cars/specs.js';
-import { needScans, freeScan, scanReady } from './cars/scan.js';
+import { RACERS, needScans, freeScan, scanReady } from './cars/scan.js';
 import { FILL, AMB } from './cars/cabin.js';
 import { PLATES, drawPlate, cleanText } from './cars/plates.js';
 import {
@@ -19,6 +19,8 @@ import {
   RIM_MADE,
   buildCar,
   carSteps,
+  ATWHEEL,
+  seatDriver,
   buildTrafficGeo,
   buildTruckGeo,
   wrapImported,
@@ -74,6 +76,7 @@ const set = Object.assign(
     hud: true,
     mods: {},
     used: {},
+    driver: 'racer1',
   },
   (() => {
     try {
@@ -83,6 +86,8 @@ const set = Object.assign(
     }
   })(),
 );
+if (!RACERS[set.driver]) set.driver = 'racer1';
+ATWHEEL.id = set.driver;
 // a wing saved under a code that is no longer in use becomes the street wing it always was
 for (const m of Object.values(set.mods || {})) if (m.wing === 's' + 'ti') m.wing = 'rally';
 // drag mode borrows the camera setting; the player's own choice waits here and is what gets saved
@@ -1716,7 +1721,7 @@ function clearCars() {
   G.cars = [];
 }
 /* A page left open keeps running the game it was loaded with, while the files beside it move on. Compare builds whenever
-   the player comes back to it or returns to the menu, and offer the new one. The single-file game has nothing to ask. */
+   the player comes back to it or returns to the menu, and offer the new one. Only the web version carries one. */
 const BUILD = document.querySelector('meta[name=build]')?.content;
 async function checkBuild() {
   if (!/^[0-9a-f]{12}$/.test(BUILD) || !location.protocol.startsWith('http')) return;
@@ -2692,6 +2697,7 @@ function inside(on) {
   AMB.value = cabinGlow * (on ? 1 : 0.5);
   if (!u.interior) return;
   for (const o of u.outer || []) o.visible = !on;
+  if (u.liner) u.liner.visible = on;
   u.interior.visible = on || G.state === 'menu';
   u.driver.visible = !on;
   if (on !== inside.v) {
@@ -3965,6 +3971,18 @@ function credits() {
       `${link('https://sketchfab.com/models/5e04d32fcb174e3b882857168ddb2059', 'Original model')} by Imagigoo`,
       link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0'),
     )}</ul><p>The wheels were simplified, renamed, and given new colors, tires and brakes.</p>` +
+    `<h3>Drivers</h3><ul>${[
+      ['Racer', 'racer-bikecar-9a7eae7771f94572aa72ca153153f340', 'Subhash5922j'],
+      ['Racer girl', 'racer-girl-c64ba6f76a804c7f99563bfcef225f06', 'Peter_D'],
+    ]
+      .map(([n, u, by]) =>
+        row(
+          n,
+          `${link('https://sketchfab.com/3d-models/' + u, 'Original model')} by ${by}`,
+          link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0'),
+        ),
+      )
+      .join('')}</ul><p>The drivers were simplified and seated at the wheel.</p>` +
     `<h3>Software and lettering</h3><ul>${row('three.js', link('https://threejs.org', '3D graphics library'), 'MIT License')}${row(
       'Saira, Saira Condensed',
       `${link('https://fonts.google.com/specimen/Saira', 'Typefaces')} by Omnibus-Type`,
@@ -4468,8 +4486,8 @@ function redress() {
   save();
   renderMenu();
 }
-/* Full screen from a button, on phones whose browser allows it: Android does, an iPhone only from its home screen. */
-const FULL = PHONE && !!document.fullscreenEnabled;
+/* Full screen from a button, wherever the browser allows it: an iPhone does only from its home screen. */
+const FULL = !!document.fullscreenEnabled;
 async function phoneFull() {
   try {
     if (document.fullscreenElement) return await document.exitFullscreen();
@@ -4482,6 +4500,7 @@ function opts() {
   const o = [
     ...(FULL ? [['full', 'Full screen', document.fullscreenElement ? 'On' : 'Off']] : []),
     ['cam', 'Camera', CAMS[set.cam]],
+    ['driver', 'Driver', RACERS[set.driver]],
     ['manual', 'Gearbox', set.manual ? 'Manual' : 'Automatic'],
     ...(PHONE ? [['gas', 'Gas', set.gas === 'auto' ? 'Automatic' : 'Pedal']] : []),
     ['sling', 'Slingshot', set.sling === 'auto' ? 'Automatic' : PHONE ? 'Nitrous button' : 'Space'],
@@ -4495,8 +4514,8 @@ function opts() {
   document.querySelectorAll('.opts').forEach(
     (e) =>
       (e.innerHTML = o
-        // volume of traffic is set before a drive, so the pause menu leaves it out
-        .filter((q) => q[0] !== 'traffic' || e.closest('#setd'))
+        // traffic and the driver are chosen before a drive, so the pause menu leaves them out
+        .filter((q) => (q[0] !== 'traffic' && q[0] !== 'driver') || e.closest('#setd'))
         // drag races are always manual, with a camera of their own
         .filter((q) => G.prev !== 'drag' || G.state !== 'pause' || ['mph', 'quality', 'vol', 'full'].includes(q[0]))
         .map((q) => `<button data-o="${q[0]}"><span>${q[1]}</span><b>${q[2]}</b></button>`)
@@ -4504,12 +4523,17 @@ function opts() {
   );
 }
 function opt(k) {
-  if (k === 'full') return phoneFull();
+  if (k === 'full') return PHONE ? phoneFull() : full();
   if (k === 'cam') set.cam = (set.cam + 1) % 4;
   if (k === 'manual') set.manual = !set.manual;
   if (k === 'sling') set.sling = set.sling === 'auto' ? 'space' : 'auto';
   if (k === 'gas') set.gas = set.gas === 'auto' ? 'pedal' : 'auto';
   if (k === 'mph') set.mph = !set.mph;
+  if (k === 'driver') {
+    const q = Object.keys(RACERS);
+    ATWHEEL.id = set.driver = q[(q.indexOf(set.driver) + 1) % q.length];
+    for (const a of cache.values()) if (a.u?.driver && !a.u.driver.userData.lite) seatDriver(a.u.driver, set.driver);
+  }
   if (k === 'traffic') {
     const q = Object.keys(VOL);
     set.traffic = q[(q.indexOf(set.traffic) + 1) % q.length];
@@ -4857,6 +4881,7 @@ function portrait(o, W = 284, H = 150, S = 3) {
 const scansOf = (ids) => [
   ...ids.map((i) => specOf(i).scan).filter(Boolean),
   ...(ids.some((i) => RIM_MADE[mod(i).rim]) ? ['rims'] : []),
+  ...Object.keys(RACERS),
 ];
 async function ready(ids) {
   const failed = await needScans(scansOf(ids), (n, t) => loadNote(`Loading cars  ${n} / ${t}`, n / t));
@@ -5622,6 +5647,9 @@ if (PHONE) {
   set.free ??= set.car;
   menuCar();
   showLoad('Building cars');
+  // a page opened from a folder may not read the car files beside it
+  if (location.protocol === 'file:')
+    return loadNote('Open the game from its web link. A downloaded copy cannot load the cars', 0);
   await ready([set.car]);
   toMenu();
   $('load').hidden = true;

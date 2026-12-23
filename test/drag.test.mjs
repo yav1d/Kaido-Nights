@@ -19,7 +19,7 @@ import {
   GEARING,
   GEM,
 } from '../src/drag/cardata.js';
-import { balance, listPrice, partPrices, partsCost, startPrice, VALUE, worthOf } from '../src/drag/prices.js';
+import { balance, listPrice, partPrices, partsCost, SECOND, startPrice, VALUE, worthOf } from '../src/drag/prices.js';
 import { BAND } from '../src/drag/band.js';
 import { DIAL, Needle } from '../src/drag/dial.js';
 import { held, makeGrid, roadChance, roadSpec } from '../src/drag/road.js';
@@ -413,7 +413,14 @@ const market = () =>
   pool.map((c) => {
     const { pi } = specsOf(newCar(c.id), c),
       best = bestPi(c);
-    return { id: c.id, pi, rank: CLASSES.findIndex((k) => k[0] === classOf(pi)), best, value: startPrice(c.id, pi, best) };
+    return {
+      id: c.id,
+      pi,
+      rank: CLASSES.findIndex((k) => k[0] === classOf(pi)),
+      best,
+      value: startPrice(c.id, pi, best),
+      later: c.id in SECOND,
+    };
   });
 test('no car costs more than one of a higher class unless it can be built into something better', () => {
   const m = market(),

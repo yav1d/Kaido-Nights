@@ -4,7 +4,7 @@ import { apertaParts } from './aperta.js';
 import { makeShell, split, toGeo, toWalls, castY, castZ, sdPoly, facet } from './shell.js';
 import { canvas, lerp, smooth } from '../engine/util.js';
 import { plateTexture, plateSize } from './plates.js';
-import { scanBody, scanSide, scanWheel, scanRim } from './scan.js';
+import { RACERS, scanRacer, scanBody, scanSide, scanWheel, scanRim } from './scan.js';
 import { masuParts } from './masu.js';
 import { buildCabin, rollHoop, buildHelmet, cabinMats } from './cabin.js';
 const V3 = THREE.Vector3;
@@ -1656,6 +1656,40 @@ const cabinSkin = (t, c) => {
     if (t[i + 6] > 5 && t[i + 7] > c.cowl - 0.1 && t[i + 7] < c.deck + 0.1) for (let k = 0; k < 24; k++) o.push(t[i + k]);
   return o;
 };
+/** Who drives the player's cars, as chosen in the settings. */
+export const ATWHEEL = { id: 'racer1' };
+/** Puts a driver in the seat, or swaps the one there. */
+export function seatDriver(drv, who) {
+  const { eye, z, roof, floor, lite, M } = drv.userData,
+    r = scanRacer(typeof who === 'number' ? Object.keys(RACERS)[who] : who, lite);
+  for (const o of drv.children) o.traverse((q) => q.geometry?.dispose());
+  drv.clear();
+  if (!r) {
+    // the model could not be read: a plain helmet and shoulders
+    const b = new Bag(),
+      hm = buildHelmet(M, Bag);
+    b.add(M.interior, rbox(0.42, 0.5, 0.24, 0.08, 0.36, eye - 0.4, z + 0.11, 0.18));
+    b.meshes(drv);
+    hm.scale.setScalar(0.9);
+    hm.position.set(0.36, Math.min(eye - 0.01, roof - 0.11), z + 0.09);
+    drv.add(hm);
+    return;
+  }
+  r.g.computeBoundingBox();
+  const { min, max } = r.g.boundingBox,
+    y = Math.min(eye, roof - max.y),
+    // from the waist down the driver lies as flat as the floor of the car asks
+    waist = -0.36,
+    k = Math.min(1, (floor - y - waist) / (min.y - waist)),
+    geo = r.g.clone(),
+    p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const v = p.getY(i);
+    p.setY(i, y + (v < waist ? waist + (v - waist) * k : v));
+  }
+  const o = new THREE.Mesh(geo.translate(0.36, 0, z), r.m);
+  drv.add(o);
+}
 /** Builds a car a little at a time: a generator that pauses often, so a menu can keep drawing in between. */
 export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lite = false, res = lite ? 0.5 : 1 } = {}) {
   const g = new THREE.Group(),
@@ -3283,7 +3317,8 @@ export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lit
   }
   yield;
   // stored bodywork replaces the shell's own
-  let scan = null;
+  let scan = null,
+    liner = null;
   if (c.scan) {
     b.m.clear();
     g.clear();
@@ -3301,7 +3336,12 @@ export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lit
       }
     }
     if (!lite && scan.outer) sh.skin = scanSide(c.scan);
-    if (K) b.add(K.liner, toGeo(cabinSkin(p.paint.concat(p.trim || []), c), { off: -0.03 }));
+    // the headlining does not follow a scanned body exactly, so its edges could poke out: only there from the driver's seat
+    if (K) {
+      liner = new THREE.Mesh(toGeo(cabinSkin(p.paint.concat(p.trim || []), c), { off: -0.03 }), K.liner);
+      liner.visible = cockpit;
+      g.add(liner);
+    }
     if (!lite)
       for (const s of [-1, 1]) glass(squircle(c.mirG[3], c.mirG[4]), s, s * c.mirG[0], c.mirG[1], c.mirG[2], -s * c.mirG[5]);
     // a body modelled without door mirrors gets a pair of slim pods to carry the glass
@@ -3349,7 +3389,7 @@ export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lit
         hr = Math.min(eye.y + 0.02, lid(x, z + 0.28, 0.13) - 0.035 - 0.115);
       b.add(
         SE,
-        rbox(0.5, 0.16, 0.5, 0.05, x, eye.y - 0.72, z - 0.1, 0.12),
+        rbox(0.5, 0.16, 0.5, 0.05, x, Math.max(eye.y - 0.72, sh.bot(L / 2) + 0.11), z - 0.1, 0.12),
         rbox(0.46, 0.62, 0.14, 0.05, x, eye.y - 0.36 + dn, z + 0.2, 0.22),
         rbox(0.26, 0.2, 0.1, 0.04, x, hr, z + 0.28, 0.2),
       );
@@ -3369,7 +3409,7 @@ export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lit
           [0.255, -0.18],
           [0.29, 0.0],
           [0.315, 0.12],
-        ].map(([a, e]) => new V3(0, eye.y + e + dn, z + a)),
+        ].map(([a, e]) => new V3(0, Math.max(eye.y + e + dn, sh.bot(L / 2) + 0.12), z + a)),
       ),
       wide = [0.2, 0.225, 0.245, 0.25, 0.235, 0.25, 0.14, 0.115],
       wrap = [0.05, 0.08, 0.12, 0.15, 0.15, 0.1, 0.035, 0.02],
@@ -3439,7 +3479,9 @@ export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lit
     K ? K.suit : M.interior,
     box(W * 1.7, 0.05, c.roofR - c.cowl, 0, Math.max(eye.y - 0.86, sh.bot(L / 2) + 0.035), (c.cowl + c.roofR) / 2 - L / 2),
     // with a detailed cabin the tunnel stays low, under the console's own parts
-    K ? rbox(0.2, 0.15, 1.0, 0.04, 0, eye.y - 0.785, eye.z - 0.15) : rbox(0.2, 0.28, 1.0, 0.04, 0, eye.y - 0.72, eye.z - 0.15),
+    K
+      ? rbox(0.2, 0.15, 1.0, 0.04, 0, Math.max(eye.y - 0.785, sh.bot(L / 2) + 0.05), eye.z - 0.15)
+      : rbox(0.2, 0.28, 1.0, 0.04, 0, eye.y - 0.72, eye.z - 0.15),
     box(W * 1.5, 0.5, 0.04, 0, eye.y - 0.5, c.roofR - L / 2 - 0.05),
   );
   if (c.mass > 1300 && c.id !== 'vortex' && !c.open && !c.targa) b.add(M.steel, rollHoop(c, sh, eye));
@@ -3452,13 +3494,10 @@ export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lit
   }
   yield;
   // driver
-  const drv = new THREE.Group(),
-    dbg = new Bag();
-  dbg.add(M.interior, rbox(0.42, 0.5, 0.24, 0.08, 0.36, eye.y - 0.4, eye.z + 0.11, 0.18));
-  dbg.meshes(drv);
+  const drv = new THREE.Group();
   g.add(drv);
   {
-    // helmet stays clear of the roof skin above the seat, not just the centre line
+    // the helmet stays clear of the roof skin above the seat, not just the centre line
     const hz = eye.z + 0.09,
       sec = sh.section(hz + L / 2);
     let roof = 9;
@@ -3466,11 +3505,9 @@ export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lit
       const q = sh.point(hz + L / 2, v, 1, sec);
       if (Math.abs(q[0] - 0.36) < 0.14) roof = Math.min(roof, q[1]);
     }
-    const hm = buildHelmet(M, Bag),
-      k = 0.9;
-    hm.scale.setScalar(k);
-    hm.position.set(0.36, Math.min(eye.y - 0.01, roof - 0.045 - 0.122 * k), hz);
-    drv.add(hm);
+    drv.userData = { eye: eye.y, z: eye.z, roof: roof - 0.045, floor: sh.bot(L / 2) + 0.05, lite, M };
+    // rivals are one or the other, always the same in the same car
+    seatDriver(drv, lite ? (c.id.charCodeAt(0) + c.id.length) % 2 : ATWHEEL.id);
   }
   if (c.lhd) {
     drv.scale.x = -1;
@@ -3565,6 +3602,7 @@ export function* carSteps(c, { color = c.color, cockpit = false, plate = '', lit
     wp,
     scanWing: scan?.wing,
     outer: scan?.outer || [],
+    liner,
     tail,
     tail2,
     wheels,

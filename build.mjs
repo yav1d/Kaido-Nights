@@ -2,16 +2,17 @@ import { build } from 'esbuild';
 import fs from 'fs';
 import path from 'path';
 import { createHash } from 'crypto';
-// Three builds: one file with everything inside (kaido-nights.html), a web version (dist/) whose car bodies are files
-// beside the page, read only when a car that wears them is first built, and the iPhone page (iphone.html), which reads
-// the same files from src/ because it sits at the top of the project.
+// Three pages. Car bodies are files beside each page, read only when a car that wears them is first built. The computer
+// page (kaido-nights.html) and the iPhone page (iphone.html) sit at the top of the project and read them from src/. The
+// web version (dist/) is a folder of its own, with copies of the files.
 const THUMBS = 'src/garage/thumbs',
   SHOTS = 'src/world/shots',
   RIMS = 'src/garage/rims',
   webp = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.webp')) : []),
   // name the game imports: [folder here, folder beside the page, files]
   PICS = { thumbs: [THUMBS, 'thumbs/', webp(THUMBS)], shots: [SHOTS, 'shots/', webp(SHOTS)], rims: [RIMS, 'rims/', webp(RIMS)] };
-const make = (web, phone) =>
+// home: the page sits at the top of the project
+const make = (home) =>
   build({
     entryPoints: ['src/main.js'],
     bundle: true,
@@ -20,39 +21,29 @@ const make = (web, phone) =>
     write: false,
     target: 'es2022',
     charset: 'utf8',
-    loader: { '.bin': 'binary' },
     legalComments: 'none',
     plugins: [
       {
-        // the pictures of the cars, tracks and stored wheels, by id: inline in the single file, files beside the page on the web
+        // the pictures of the cars, tracks and stored wheels, by id: files beside the page
         name: 'pictures',
         setup(b) {
           b.onResolve({ filter: /^(thumbs|shots|rims)$/ }, (a) => ({ path: a.path, namespace: 'pictures' }));
           b.onLoad({ filter: /.*/, namespace: 'pictures' }, (a) => {
             const [dir, to, files] = PICS[a.path],
-              url = (f) =>
-                phone
-                  ? dir + '/' + f
-                  : web
-                    ? to + f
-                    : 'data:image/webp;base64,' + fs.readFileSync(dir + '/' + f).toString('base64');
+              url = (f) => (home ? dir + '/' : to) + f;
             return { contents: JSON.stringify(Object.fromEntries(files.map((f) => [f.slice(0, -5), url(f)]))), loader: 'json' };
           });
         },
       },
-      ...(web
-        ? [
-            {
-              name: 'scan-files',
-              setup(b) {
-                b.onLoad({ filter: /\.bin$/ }, (a) => ({
-                  contents: 'export default ' + JSON.stringify((phone ? 'src/cars/scans/' : 'scans/') + path.basename(a.path)),
-                  loader: 'js',
-                }));
-              },
-            },
-          ]
-        : []),
+      {
+        name: 'scan-files',
+        setup(b) {
+          b.onLoad({ filter: /\.bin$/ }, (a) => ({
+            contents: 'export default ' + JSON.stringify((home ? 'src/cars/scans/' : 'scans/') + path.basename(a.path)),
+            loader: 'js',
+          }));
+        },
+      },
     ],
   }).then((r) => {
     const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
@@ -62,9 +53,9 @@ const make = (web, phone) =>
       .replace('</head>', () => '<style>' + fs.readFileSync('src/drag/glass.css', 'utf8') + '</style></head>')
       .replace('<!--GAME-->', () => '<script>' + js + '</script>');
   });
-const [one, web, plain] = await Promise.all([make(false), make(true), make(true, true)]);
+const [pc, web] = await Promise.all([make(true), make(false)]);
 // the same page, marked as the phone's, with its own styles after the shared ones
-const phone = plain
+const phone = pc
   .replace('<html lang="en">', '<html lang="en" class="phone">')
   .replace(/<meta name="viewport"[^>]*>/, () => fs.readFileSync('src/phone/head.html', 'utf8').trim())
   .replace(/<\/style>(?=\s*<style>)/, () => '</style><style>' + fs.readFileSync('src/phone/phone.css', 'utf8') + '</style>')
@@ -81,8 +72,8 @@ for (const f of fs.readdirSync('src/cars/scans').sort()) hash.update(fs.readFile
 const id = hash.digest('hex').slice(0, 12);
 fs.writeFileSync('dist/version.json', JSON.stringify({ build: id }));
 fs.writeFileSync('dist/index.html', web.replace('BUILD_ID', id));
-fs.writeFileSync('kaido-nights.html', one);
+fs.writeFileSync('kaido-nights.html', pc);
 fs.writeFileSync('iphone.html', phone);
 console.log(
-  `single file ${(one.length / 1024) | 0} KB, web page ${(web.length / 1024) | 0} KB + bodies, iPhone page ${(phone.length / 1024) | 0} KB + bodies`,
+  `computer page ${(pc.length / 1024) | 0} KB, iPhone page ${(phone.length / 1024) | 0} KB, web page ${(web.length / 1024) | 0} KB, all with bodies beside them`,
 );

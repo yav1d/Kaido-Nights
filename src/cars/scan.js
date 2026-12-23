@@ -58,6 +58,85 @@ import sonata from './scans/sonata.bin';
 import marlin from './scans/marlin.bin';
 import burrasca from './scans/burrasca.bin';
 import fjord from './scans/fjord.bin';
+import onibi from './scans/onibi.bin';
+import taka from './scans/taka.bin';
+import washi from './scans/washi.bin';
+import yamikage from './scans/yamikage.bin';
+import cormorant from './scans/cormorant.bin';
+import osprey from './scans/osprey.bin';
+import gams from './scans/gams.bin';
+import sleipnir from './scans/sleipnir.bin';
+import natter from './scans/natter.bin';
+import colubro from './scans/colubro.bin';
+import serval from './scans/serval.bin';
+import gannet from './scans/gannet.bin';
+import rapido from './scans/rapido.bin';
+import kurogane from './scans/kurogane.bin';
+import arashi from './scans/arashi.bin';
+import kasumi from './scans/kasumi.bin';
+import omaggio from './scans/omaggio.bin';
+import petrel from './scans/petrel.bin';
+import ponente from './scans/ponente.bin';
+import tempesta from './scans/tempesta.bin';
+import kelpie from './scans/kelpie.bin';
+import garbino from './scans/garbino.bin';
+import hachiman from './scans/hachiman.bin';
+import lirica from './scans/lirica.bin';
+import grifone from './scans/grifone.bin';
+import grouse from './scans/grouse.bin';
+import kittiwake from './scans/kittiwake.bin';
+import gyr from './scans/gyr.bin';
+import dohle from './scans/dohle.bin';
+import kitsunebi from './scans/kitsunebi.bin';
+import centuria from './scans/centuria.bin';
+import reiher from './scans/reiher.bin';
+import yeoubi from './scans/yeoubi.bin';
+import mamba from './scans/mamba.bin';
+import brezza from './scans/brezza.bin';
+import nonno from './scans/nonno.bin';
+import dofu from './scans/dofu.bin';
+import forelle from './scans/forelle.bin';
+import tramontane from './scans/tramontane.bin';
+import kondor from './scans/kondor.bin';
+import albatros from './scans/albatros.bin';
+import akaoni from './scans/akaoni.bin';
+import shirasagi from './scans/shirasagi.bin';
+import uhu from './scans/uhu.bin';
+import libeccio from './scans/libeccio.bin';
+import cavallona from './scans/cavallona.bin';
+import polvere from './scans/polvere.bin';
+import kuroi from './scans/kuroi.bin';
+import maestral from './scans/maestral.bin';
+import agedashi from './scans/agedashi.bin';
+import possum from './scans/possum.bin';
+import raikou from './scans/raikou.bin';
+import namiuchi from './scans/namiuchi.bin';
+import risu from './scans/risu.bin';
+import sperber from './scans/sperber.bin';
+import murmel from './scans/murmel.bin';
+import habicht from './scans/habicht.bin';
+import kurama from './scans/kurama.bin';
+import fafnir from './scans/fafnir.bin';
+import tramonto from './scans/tramonto.bin';
+import brucia from './scans/brucia.bin';
+import gull from './scans/gull.bin';
+import grackle from './scans/grackle.bin';
+import jebi from './scans/jebi.bin';
+import horangi from './scans/horangi.bin';
+import komadori from './scans/komadori.bin';
+import benikaze from './scans/benikaze.bin';
+import delfino from './scans/delfino.bin';
+import cuneo from './scans/cuneo.bin';
+import bussard from './scans/bussard.bin';
+import tritone from './scans/tritone.bin';
+import taipan from './scans/taipan.bin';
+import marder from './scans/marder.bin';
+import milan from './scans/milan.bin';
+import pixie from './scans/pixie.bin';
+import manatee from './scans/manatee.bin';
+import merganser from './scans/merganser.bin';
+import melanzana from './scans/melanzana.bin';
+import zanzara from './scans/zanzara.bin';
 import eisen from './scans/eisen.bin';
 import vulcano from './scans/vulcano.bin';
 import bronto from './scans/bronto.bin';
@@ -96,6 +175,8 @@ import fulmine from './scans/fulmine.bin';
 import kagero from './scans/kagero.bin';
 import zefiro from './scans/zefiro.bin';
 import rims from './scans/rims.bin';
+import racer1 from './scans/racer1.bin';
+import racer2 from './scans/racer2.bin';
 const FILES = {
     tsurugi,
     falke,
@@ -154,6 +235,85 @@ const FILES = {
     marlin,
     burrasca,
     fjord,
+    onibi,
+    taka,
+    washi,
+    yamikage,
+    cormorant,
+    osprey,
+    gams,
+    sleipnir,
+    natter,
+    colubro,
+    serval,
+    gannet,
+    rapido,
+    kurogane,
+    arashi,
+    kasumi,
+    omaggio,
+    petrel,
+    ponente,
+    tempesta,
+    kelpie,
+    garbino,
+    hachiman,
+    lirica,
+    grifone,
+    grouse,
+    kittiwake,
+    gyr,
+    dohle,
+    kitsunebi,
+    centuria,
+    reiher,
+    yeoubi,
+    mamba,
+    brezza,
+    nonno,
+    dofu,
+    forelle,
+    tramontane,
+    kondor,
+    albatros,
+    akaoni,
+    shirasagi,
+    uhu,
+    libeccio,
+    cavallona,
+    polvere,
+    kuroi,
+    maestral,
+    agedashi,
+    possum,
+    raikou,
+    namiuchi,
+    risu,
+    sperber,
+    murmel,
+    habicht,
+    kurama,
+    fafnir,
+    tramonto,
+    brucia,
+    gull,
+    grackle,
+    jebi,
+    horangi,
+    komadori,
+    benikaze,
+    delfino,
+    cuneo,
+    bussard,
+    tritone,
+    taipan,
+    marder,
+    milan,
+    pixie,
+    manatee,
+    merganser,
+    melanzana,
+    zanzara,
     eisen,
     vulcano,
     bronto,
@@ -193,18 +353,30 @@ const FILES = {
     zefiro,
     // not a body: the stored wheel designs, one part each
     rims,
+    // nor are these: the people who drive
+    racer1,
+    racer2,
   },
   SCAN = {};
 // Each body is read the first time a car that wears it is built: inline bytes in the single-file build, a file beside
-// the page in the web build. A body that cannot be read leaves its car out of the game.
+// the page in the web build. A body that cannot be read leaves its car out of the game; a driver that cannot be read is
+// replaced by a plain one.
 const PENDING = {};
 export const scanReady = (id) => !!SCAN[id];
 export function needScans(ids, step) {
   const want = [...new Set(ids)].filter((id) => FILES[id] && !SCAN[id]);
   let n = 0;
   return Promise.allSettled(want.map((id) => (PENDING[id] ??= load(id)).then(() => step?.(++n, want.length)))).then((r) =>
-    want.filter((id, i) => r[i].status === 'rejected' && (delete PENDING[id], true)),
+    want.filter((id, i) => r[i].status === 'rejected' && (delete PENDING[id], !RACERS[id])),
   );
+}
+/** The two drivers, by the name the settings use. */
+export const RACERS = { racer1: 'Racer', racer2: 'Racer girl' };
+/** A driver sitting at the wheel, measured from the driver's eye: up close, or thinned out for rivals. */
+export function scanRacer(id, lite) {
+  const s = SCAN[id],
+    q = s && (lite ? s.wing : s.body).suit;
+  return q && { g: q.g, m: (s.suitM ??= S({ map: q.map, roughness: 0.55, metalness: 0.05 })) };
 }
 /** The stored wheel design of this name, once the file with all of them has been read. */
 export const scanRim = (k) => SCAN.rims?.rims[k]?.g;
@@ -408,7 +580,8 @@ function plainBody(c, s, { paint, pane, M, g, tail, lite }) {
   tail.side = THREE.DoubleSide;
   if (s.body.tail) {
     tail.map = tail.emissiveMap = s.body.tail.map;
-    tail.color.set(0xffffff);
+    // plain light guides behind red glass keep their own red
+    if (tail.map || !c.redGlass) tail.color.set(0xffffff);
   }
   for (const [to, set] of [
     [g, s.body],

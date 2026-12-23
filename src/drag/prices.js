@@ -4,7 +4,7 @@ import { GEM, PARTS, PART_KEYS, bestPi, newCar, partsFor, specsOf } from './card
 /* What cars cost at the dealer. VALUE is about what each car's closest real counterpart sells for, in thousands of
    dollars. A car too quick for that money is raised to what its speed is worth (worthOf), and balance() then keeps the
    list fair: a car never costs more than one of a higher class, unless it can be built into something better.       */
-export const VALUE = {
+const FIRST = {
   // hot hatches, wagons, sedans
   koma: 10,
   oni: 40,
@@ -107,6 +107,89 @@ export const VALUE = {
   vulcano: 3900,
   bronto: 72,
 };
+/* The cars that came later. They are priced around the ones above, whose prices they never move. */
+export const SECOND = {
+  onibi: 95,
+  taka: 36,
+  washi: 33,
+  yamikage: 320,
+  cormorant: 190,
+  osprey: 165,
+  gams: 520,
+  sleipnir: 6200,
+  natter: 68,
+  colubro: 72,
+  serval: 200,
+  gannet: 900,
+  rapido: 420,
+  kurogane: 230,
+  arashi: 80,
+  kasumi: 40,
+  omaggio: 340,
+  petrel: 145,
+  ponente: 260,
+  tempesta: 650,
+  kelpie: 2500,
+  garbino: 7200,
+  hachiman: 30,
+  lirica: 26,
+  grifone: 720,
+  grouse: 320,
+  kittiwake: 140,
+  gyr: 2500,
+  dohle: 82,
+  kitsunebi: 900,
+  centuria: 2900,
+  reiher: 680,
+  yeoubi: 480,
+  mamba: 1400,
+  brezza: 540,
+  nonno: 900,
+  dofu: 30,
+  forelle: 230,
+  tramontane: 3600,
+  kondor: 440,
+  albatros: 9000,
+  akaoni: 47,
+  shirasagi: 40,
+  uhu: 3000,
+  libeccio: 7000,
+  cavallona: 440,
+  polvere: 300,
+  kuroi: 260,
+  maestral: 2800,
+  agedashi: 34,
+  possum: 22,
+  raikou: 240,
+  namiuchi: 170,
+  risu: 39,
+  sperber: 120,
+  murmel: 17,
+  habicht: 60,
+  kurama: 150,
+  fafnir: 5200,
+  tramonto: 2800,
+  brucia: 1100,
+  gull: 185,
+  grackle: 200,
+  jebi: 31,
+  horangi: 46,
+  komadori: 19,
+  benikaze: 33,
+  delfino: 300,
+  cuneo: 900,
+  bussard: 1300,
+  tritone: 82,
+  taipan: 280,
+  marder: 225,
+  milan: 250,
+  pixie: 34,
+  manatee: 98,
+  merganser: 105,
+  melanzana: 3000,
+  zanzara: 620,
+};
+export const VALUE = { ...FIRST, ...SECOND };
 /** Cars that have left the game, for refunds. */
 export const RETIRED = { suiren: 95, varg: 70, tengu: 90, longhorn: 110, sylph: 56, zephyr: 64 };
 const grain = (p) => (p < 20000 ? 100 : p < 100000 ? 500 : p < 1e6 ? 5000 : 50000);
@@ -124,20 +207,25 @@ export const mayCostMore = (a, b) => a.rank >= b.rank || a.best > b.best;
  * part fitted. Each car lands, by ratio, a quarter of the way up from the cheapest car that must not cost less than it to
  * the dearest that must not cost more, itself included in both. That keeps the order, and one very dear classic does not
  * drag every quick car's price up with it.
+ * Cars marked later are fitted in afterwards, between the prices the others already have.
  */
 export function balance(cars) {
   const below = (a, b) => a !== b && !mayCostMore(a, b); // a must not cost more than b
   const out = {};
-  const raw = cars.map((c) => {
-    const lo = Math.max(c.value, ...cars.filter((q) => below(q, c)).map((q) => q.value)),
-      hi = Math.min(c.value, ...cars.filter((q) => below(c, q)).map((q) => q.value));
-    return { c, p: lo ** LEAN * hi ** (1 - LEAN) };
-  });
-  // rounding or a tie must not turn two neighbours round: settle them from the cheapest up
-  raw.sort((a, b) => a.c.rank - b.c.rank || a.c.pi - b.c.pi);
-  for (const { c, p } of raw) {
-    const floor = Math.max(0, ...cars.filter((q) => below(q, c) && out[q.id]).map((q) => out[q.id]));
-    out[c.id] = Math.max(roundPrice(p), floor ? floor + grain(floor) : 0);
+  for (const batch of [cars.filter((c) => !c.later), cars.filter((c) => c.later)]) {
+    const priced = cars.filter((q) => out[q.id]);
+    const raw = batch.map((c) => {
+      const lo = Math.max(c.value, ...batch.filter((q) => below(q, c)).map((q) => q.value)),
+        hi = Math.min(c.value, ...batch.filter((q) => below(c, q)).map((q) => q.value));
+      return { c, p: lo ** LEAN * hi ** (1 - LEAN), most: Math.min(...priced.filter((q) => below(c, q)).map((q) => out[q.id])) };
+    });
+    // rounding or a tie must not turn two neighbours round: settle them from the cheapest up
+    raw.sort((a, b) => a.c.rank - b.c.rank || a.c.pi - b.c.pi);
+    for (const { c, p, most } of raw) {
+      const floor = Math.max(0, ...cars.filter((q) => below(q, c) && out[q.id]).map((q) => out[q.id])),
+        price = Math.max(roundPrice(p), floor ? floor + grain(floor) : 0);
+      out[c.id] = price < most ? price : Math.max(most - grain(most - 1), floor + 1);
+    }
   }
   return out;
 }
@@ -162,7 +250,14 @@ export function listPrice(id) {
     const cars = CARS.map((c) => {
         const { pi } = specsOf(newCar(c.id), c),
           best = bestPi(c);
-        return { id: c.id, pi, rank: CLASSES.findIndex((k) => k[0] === classOf(pi)), best, value: startPrice(c.id, pi, best) };
+        return {
+          id: c.id,
+          pi,
+          rank: CLASSES.findIndex((k) => k[0] === classOf(pi)),
+          best,
+          value: startPrice(c.id, pi, best),
+          later: c.id in SECOND,
+        };
       }),
       p = balance(cars);
     list = Object.fromEntries(cars.map((c) => [c.id, classPrice(CLASSES[c.rank][0], p[c.id], (VALUE[c.id] || 50) * 1000)]));
