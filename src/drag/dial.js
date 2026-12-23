@@ -1,6 +1,6 @@
 import { clamp, lerp } from '../engine/util.js';
 import { TUNING } from './physics.js';
-/* The phone's rev counter: a dark glass face with a lit scale and a glowing needle.
+/* The rev counter: a dark glass face with a lit scale and a glowing needle.
 
    In the red the needle trembles. On a gear change it flares and sweeps back to the revs of the new gear, timed by the
    car's own gear change, so the sweep is always over before the next gear is in.                                      */
@@ -153,7 +153,7 @@ export function makeDial(cv, still) {
     g.globalAlpha = 1;
     g.clearRect(0, 0, cv.width, cv.height);
     g.drawImage(face, 0, 0);
-    // light adds up, which is what makes it glow; blurred shadows would cost a phone far more
+    // light adds up, which is what makes it glow; blurred shadows would cost far more
     g.globalCompositeOperation = 'lighter';
     // the rim takes the colour of the zone, to be read from the corner of the eye
     const rim = o.flash > 0 ? ZONE.green : now ? ZONE[now] : ICE,
@@ -210,7 +210,8 @@ export function makeDial(cv, still) {
     }
     g.lineCap = 'butt';
     // the gear in its box, which jumps as it changes
-    const t = s.gears.length < 2 ? 'D' : c.launched ? c.gear : 'N',
+    const t =
+        s.ev && !c.launched ? Math.round((c.rpm / s.redline) * 100) + '%' : s.gears.length < 2 ? 'D' : c.launched ? c.gear : 'N',
       ink = c.launched && last && now !== 'red' ? ICE : ZONE[now] || ICE;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -225,7 +226,7 @@ export function makeDial(cv, still) {
     };
     for (const k of SOFT) box(4 + 22 * k, ink, 0.05 + 0.08 * n.kick);
     box(4, ink, 0.9);
-    g.font = `700 ${Math.round(140 * (1 + 0.14 * n.kick))}px ${FN}`;
+    g.font = `700 ${Math.round((String(t).length > 1 ? 60 : 140) * (1 + 0.14 * n.kick))}px ${FN}`;
     g.strokeStyle = ink;
     for (const k of SOFT) {
       g.globalAlpha = 0.07 + 0.05 * n.kick;

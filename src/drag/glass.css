@@ -1,0 +1,590 @@
+/* The drag garage, on the computer and the phone alike: one sheet of frosted glass over the whole screen with the car
+   behind it, and nothing to scroll. The sizes suit the phone's stage, 600 units tall; the computer's come last.
+   Tabs along the top, the tab's own controls below, and the car's figures or the price down the right-hand side */
+:root #lobby {
+  --side: 322px;
+  background: none;
+}
+:root #lobp {
+  inset: 0;
+  width: auto;
+  padding: 10px var(--sr) var(--sb) var(--sl);
+  display: grid;
+  grid-template: 54px auto minmax(0, 1fr) / auto auto minmax(0, 1fr) auto var(--side);
+  gap: 10px 12px;
+  overflow: hidden;
+  clip-path: none;
+  background: linear-gradient(rgba(14, 10, 16, 0.5), rgba(14, 10, 16, 0.3) 45%, rgba(14, 10, 16, 0.5));
+  -webkit-backdrop-filter: blur(7px) saturate(1.3);
+  backdrop-filter: blur(7px) saturate(1.3);
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.7);
+}
+:root #lobp :is(.on, .cls, .lbet .on) {
+  text-shadow: none;
+}
+:root #lobp header {
+  grid-area: 1/1/2/6;
+  display: flex;
+  gap: 12px;
+}
+:root #lobp h1 {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 28px;
+}
+:root #lrate b {
+  padding: 0 8px;
+  font-size: 24px;
+  line-height: 36px;
+}
+:root #lmoney {
+  margin-left: auto;
+  margin-right: 122px;
+}
+:root #lcash {
+  font-size: 26px;
+}
+:root #lrec {
+  display: none;
+}
+:root #lobp #lfoot {
+  grid-area: 1/5;
+  justify-self: end;
+}
+:root #lobp #lfoot .ghost {
+  width: 110px;
+  height: 54px;
+  font-size: 17px;
+}
+:root #ltabs {
+  position: absolute;
+  left: calc(var(--sl) + 288px);
+  right: calc(var(--sr) + 268px);
+  top: 10px;
+  max-width: 640px;
+}
+:root #ltabs button {
+  height: 54px;
+  padding: 0;
+  font-size: 17px;
+}
+:root #ltabs button:not(.on) {
+  background: rgba(255, 255, 255, 0.14);
+}
+:root #llv {
+  grid-area: 2/5;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+:root #lstats {
+  grid-area: 3/5;
+  align-self: start;
+  grid-template-columns: 1fr;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(10, 8, 12, 0.34);
+}
+:root #lb {
+  grid-area: 2/1/4/5;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+:root #lb > * {
+  flex: none;
+  margin: 0;
+}
+:root .deal :is(#llv, #lstats),
+:root #lobp.race #llv {
+  display: none;
+}
+/* a note lies over the top for a few seconds, so it never pushes anything off the screen */
+:root #lb .lnote {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  top: 0;
+  padding: 14px 18px;
+  pointer-events: none;
+  animation: note 6s forwards;
+}
+@keyframes note {
+  90% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+/* race */
+:root #lobp.race #lb {
+  grid-column: 1/6;
+  display: grid;
+  grid-template: 50px auto auto 56px 1fr / 410px minmax(0, 1fr);
+  gap: 10px 16px;
+}
+:root .race .lbrk {
+  grid-area: 1/1/2/3;
+}
+:root .race .lbrk [data-da='refresh'] {
+  margin-left: auto;
+}
+:root .race .lbet {
+  grid-area: 2/1;
+  gap: 10px;
+  padding: 12px;
+  grid-template-columns: 1fr;
+  background: rgba(10, 8, 12, 0.34);
+}
+:root .race .lbet > * {
+  grid-column: 1;
+}
+:root .race .lbet .seg button {
+  flex: 1;
+  height: 48px;
+  padding: 0;
+  text-align: center;
+}
+:root .race .amount {
+  justify-content: space-between;
+}
+:root .race .amount button {
+  width: 76px;
+  height: 52px;
+}
+:root .race .amount b {
+  font-size: 44px;
+}
+:root .lbet input,
+:root .lsl input {
+  height: 38px;
+  touch-action: none;
+}
+:root .race .ltest {
+  grid-area: 4/1;
+}
+:root .race .lriv {
+  grid-area: 2/2/6/3;
+  display: grid;
+  grid-template-rows: repeat(4, minmax(0, 104px));
+  gap: 8px;
+}
+:root .race .lriv > .pic {
+  grid-template-columns: 108px minmax(0, 1fr) auto 150px;
+  align-content: center;
+  column-gap: 12px;
+  margin: 0;
+  background: rgba(10, 8, 12, 0.34);
+}
+:root .race .lriv .pic img {
+  width: 108px;
+}
+:root .race .lriv button {
+  height: 60px;
+}
+/* bosses: all four and both lines of text on one screen */
+:root .lboss {
+  display: grid;
+  grid-template-rows: repeat(4, 96px);
+  gap: 8px;
+}
+:root .lboss > .pic {
+  grid-template-columns: 108px minmax(0, 1fr) auto 160px;
+  align-content: center;
+  column-gap: 12px;
+  margin: 0;
+  background: rgba(10, 8, 12, 0.34);
+}
+:root .lboss .pic img {
+  width: 108px;
+}
+:root .lboss button {
+  height: 60px;
+}
+/* parts */
+:root .lkinds {
+  display: flex;
+  gap: 6px;
+}
+:root .lkinds button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 62px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+}
+:root .lkinds .plan {
+  box-shadow: inset 0 0 0 3px #8be9a8;
+}
+:root .lkinds .on {
+  background: #f3f1ee;
+  color: #140d0d;
+}
+:root [data-tab='parts'] #lb .lsub {
+  display: none;
+}
+:root [data-tab='parts'] #lb .lup {
+  order: 3;
+  margin-top: auto;
+  padding: 10px 14px;
+  background: rgba(10, 8, 12, 0.34);
+}
+:root [data-tab='parts'] #lb h3 small {
+  display: block;
+  margin: 2px 0 0;
+}
+:root #lb .lparts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+:root .lparts button {
+  min-height: 128px;
+  background: rgba(10, 8, 12, 0.34);
+}
+/* gearing */
+:root .lsl {
+  margin-bottom: 6px;
+  padding: 4px 14px 2px;
+  border-radius: 10px;
+  background: rgba(10, 8, 12, 0.34);
+}
+:root .lgears {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0 22px;
+  margin-bottom: 4px;
+}
+:root .lgears li {
+  grid-template-columns: 14px 1fr 88px;
+  gap: 6px;
+  height: 28px;
+}
+:root [data-tab='gearing'] .more {
+  display: none;
+}
+:root [data-tab='gearing'] #lb .lsub {
+  font-size: 16px;
+  line-height: 1.25;
+}
+:root [data-tab='gearing'] #lb .lrow {
+  margin-top: auto;
+}
+/* cars, eight to a page */
+:root :is(.lcars, [data-tab='garage'] .lriv) {
+  display: grid;
+  grid-template: repeat(2, 172px) / repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+:root .lcars button {
+  height: 172px;
+  padding: 4px 10px 5px;
+  align-content: end;
+  background: rgba(10, 8, 12, 0.34);
+}
+:root .lcars img {
+  height: 60px;
+  margin-top: 14px;
+}
+:root .lcars b small {
+  font-size: 15px;
+  line-height: 1;
+}
+:root .lcars :is(b, span),
+:root [data-tab='garage'] .pic :is(b, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root .lcars strong {
+  font-size: 24px;
+}
+:root .lcars s {
+  margin-left: 6px;
+  font-size: 16px;
+}
+:root .lcars em {
+  left: 6px;
+  top: 6px;
+}
+:root .lcars u {
+  right: 6px;
+  top: 6px;
+  padding: 0 6px;
+}
+:root [data-tab='garage'] .lriv > .pic {
+  display: grid;
+  grid-template: 56px 24px 22px 46px / 1fr 1fr;
+  gap: 0 6px;
+  align-content: center;
+  margin: 0;
+  padding: 4px 8px;
+  background: rgba(10, 8, 12, 0.34);
+}
+:root [data-tab='garage'] .pic img {
+  grid-area: 1/1;
+  width: 100%;
+  height: 54px;
+}
+:root [data-tab='garage'] .pic strong {
+  grid-area: 1/2;
+  justify-self: end;
+}
+:root [data-tab='garage'] .pic b {
+  grid-area: 2/1/3/3;
+  font-size: 19px;
+}
+:root [data-tab='garage'] .pic span {
+  grid-area: 3/1/4/3;
+}
+:root [data-tab='garage'] .pic button {
+  grid-area: 4/1/5/3;
+  height: 46px;
+  margin: 0;
+  padding: 0 2px;
+  font-size: 16px;
+  line-height: 1.05;
+}
+:root [data-tab='garage'] .pic button:not(:last-child) {
+  grid-column: 1;
+}
+:root [data-tab='garage'] .pic .sell {
+  grid-column: 2;
+}
+:root .lpage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: auto !important;
+}
+:root .lpage button {
+  width: 120px;
+  height: 52px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 36px;
+  line-height: 44px;
+  text-align: center;
+}
+:root .lpage span {
+  min-width: 70px;
+  text-align: center;
+}
+:root .lpage {
+  overflow: hidden;
+}
+:root #gcat {
+  flex: 1;
+  min-width: 0;
+  height: 50px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  background: #17131a;
+  color: #f3f1ee;
+  font:
+    600 18px Saira,
+    sans-serif;
+}
+:root .lshop {
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+:root .lshop select {
+  flex: 0 1 200px;
+  padding: 0 6px;
+}
+:root #lb .lshop .chips {
+  flex: 1 0 auto;
+  gap: 6px;
+}
+:root #lb .lshop .chips button {
+  min-width: 44px;
+  padding: 0 8px;
+}
+:root .lshop :is(.chips button, .tick, select) {
+  height: 50px;
+}
+/* what it changes and what it costs */
+:root #lbuy {
+  left: auto;
+  right: var(--sr);
+  top: 74px;
+  bottom: var(--sb);
+  width: var(--side);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  overflow: hidden;
+  clip-path: none;
+  border-radius: 12px;
+  background: rgba(10, 8, 12, 0.5);
+}
+:root #lbuy :is(.lplan, .lplan ~ *, p) {
+  display: none;
+}
+:root #lbuy h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 28px;
+}
+:root #lbuy .dots {
+  gap: 8px;
+  margin: 8px 0 0;
+}
+:root #lbuy .dots button {
+  width: 42px;
+  height: 42px;
+}
+:root #lbuy li {
+  grid-template-columns: 1fr auto 76px;
+  gap: 8px;
+  height: 26px;
+  font-size: 16px;
+}
+:root #lbuy .pay {
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  align-items: center;
+  margin-top: auto;
+}
+:root #lbuy .pay b {
+  font-size: 32px;
+}
+:root #lbuy .pay span {
+  margin: 0;
+  font-size: 16px;
+  white-space: normal;
+}
+:root #lbuy .pay .ghost,
+:root #lbuy .pay .cta {
+  height: 56px;
+  margin: 0;
+  font-size: 22px;
+}
+:root #lbuy .pay .cta:nth-child(3) {
+  grid-column: 1/3;
+}
+
+/* on a computer: the same sheet on a larger stage, so more cars fit on a page */
+:root:not(.phone) #lobby {
+  --sl: 28px;
+  --sr: 28px;
+  --sb: 22px;
+  --side: 340px;
+  zoom: 1.35;
+}
+:root:not(.phone) #lobp {
+  padding-top: 20px;
+  gap: 14px 16px;
+  -webkit-backdrop-filter: blur(4px) saturate(1.3);
+  backdrop-filter: blur(4px) saturate(1.3);
+}
+:root:not(.phone) :is(#lobp, #lbuy)::after {
+  display: none;
+}
+:root:not(.phone) #lobp h1 {
+  max-width: 260px;
+}
+:root:not(.phone) #ltabs {
+  left: calc(var(--sl) + 380px);
+  top: 20px;
+}
+:root:not(.phone) #lrec {
+  display: block;
+  font-size: 14px;
+}
+:root:not(.phone) #lbuy {
+  top: 88px;
+}
+:root:not(.phone) .race .lriv {
+  grid-template-rows: repeat(4, minmax(0, 132px));
+}
+:root:not(.phone) .lboss {
+  grid-template-rows: repeat(4, 132px);
+}
+:root:not(.phone) :is(.race .lriv, .lboss) .pic img {
+  width: 150px;
+  height: 84px;
+}
+:root:not(.phone) :is(.race .lriv, .lboss) > .pic {
+  grid-template-columns: 150px minmax(0, 1fr) auto 170px;
+  column-gap: 18px;
+}
+:root:not(.phone) :is(.lcars, [data-tab='garage'] .lriv) {
+  grid-template: repeat(3, 183px) / repeat(5, minmax(0, 1fr));
+}
+:root:not(.phone) .lcars button {
+  height: 183px;
+}
+:root:not(.phone) .lcars img {
+  height: 74px;
+}
+:root:not(.phone) [data-tab='garage'] .lriv > .pic {
+  grid-template-rows: 70px 24px 22px 46px;
+}
+:root:not(.phone) [data-tab='garage'] .pic img {
+  height: 68px;
+}
+:root:not(.phone) :is(.lcars button, .lkinds button:not(.on), .lpage button):hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+:root:not(.phone) .lgears li {
+  height: 34px;
+}
+:root:not(.phone) .lcars span {
+  font-size: 14px;
+}
+/* there is room here for what the phone leaves out */
+:root:not(.phone) #lbuy :is(p, .lplan ~ *) {
+  display: block;
+  margin: 6px 0 0;
+  font-size: 15px;
+}
+:root:not(.phone) #lbuy .lplan {
+  display: grid;
+  gap: 3px;
+  max-height: none;
+  overflow: visible;
+  margin-top: 8px;
+}
+:root:not(.phone) #lbuy p:has(+ .lplan) {
+  display: none;
+}
+:root:not(.phone) .lplan button {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+:root:not(.phone) .lplan b {
+  grid-area: 1/1;
+}
+:root:not(.phone) .lplan span {
+  grid-area: 1/2;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:not(.phone) .lplan em {
+  grid-area: 1/3;
+  font-size: 16px;
+}
+:root:not(.phone) [data-tab='gearing'] .more {
+  display: inline;
+}

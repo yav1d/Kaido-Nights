@@ -30,7 +30,12 @@ const make = (web, phone) =>
           b.onResolve({ filter: /^(thumbs|shots|rims)$/ }, (a) => ({ path: a.path, namespace: 'pictures' }));
           b.onLoad({ filter: /.*/, namespace: 'pictures' }, (a) => {
             const [dir, to, files] = PICS[a.path],
-              url = (f) => (phone ? dir + '/' + f : web ? to + f : 'data:image/webp;base64,' + fs.readFileSync(dir + '/' + f).toString('base64'));
+              url = (f) =>
+                phone
+                  ? dir + '/' + f
+                  : web
+                    ? to + f
+                    : 'data:image/webp;base64,' + fs.readFileSync(dir + '/' + f).toString('base64');
             return { contents: JSON.stringify(Object.fromEntries(files.map((f) => [f.slice(0, -5), url(f)]))), loader: 'json' };
           });
         },
@@ -51,14 +56,18 @@ const make = (web, phone) =>
     ],
   }).then((r) => {
     const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-    return fs.readFileSync('src/index.html', 'utf8').replace('<!--GAME-->', () => '<script>' + js + '</script>');
+    // the drag garage's own styles go last, after the phone's where there are any
+    return fs
+      .readFileSync('src/index.html', 'utf8')
+      .replace('</head>', () => '<style>' + fs.readFileSync('src/drag/glass.css', 'utf8') + '</style></head>')
+      .replace('<!--GAME-->', () => '<script>' + js + '</script>');
   });
 const [one, web, plain] = await Promise.all([make(false), make(true), make(true, true)]);
 // the same page, marked as the phone's, with its own styles after the shared ones
 const phone = plain
   .replace('<html lang="en">', '<html lang="en" class="phone">')
   .replace(/<meta name="viewport"[^>]*>/, () => fs.readFileSync('src/phone/head.html', 'utf8').trim())
-  .replace('</head>', () => '<style>' + fs.readFileSync('src/phone/phone.css', 'utf8') + '</style></head>')
+  .replace(/<\/style>(?=\s*<style>)/, () => '</style><style>' + fs.readFileSync('src/phone/phone.css', 'utf8') + '</style>')
   .replace('<div id="stage">', () => fs.readFileSync('src/phone/turn.html', 'utf8').trim() + '<div id="stage">');
 fs.mkdirSync('dist/scans', { recursive: true });
 for (const f of fs.readdirSync('src/cars/scans')) fs.copyFileSync('src/cars/scans/' + f, 'dist/scans/' + f);
@@ -74,4 +83,6 @@ fs.writeFileSync('dist/version.json', JSON.stringify({ build: id }));
 fs.writeFileSync('dist/index.html', web.replace('BUILD_ID', id));
 fs.writeFileSync('kaido-nights.html', one);
 fs.writeFileSync('iphone.html', phone);
-console.log(`single file ${(one.length / 1024) | 0} KB, web page ${(web.length / 1024) | 0} KB + bodies, iPhone page ${(phone.length / 1024) | 0} KB + bodies`);
+console.log(
+  `single file ${(one.length / 1024) | 0} KB, web page ${(web.length / 1024) | 0} KB + bodies, iPhone page ${(phone.length / 1024) | 0} KB + bodies`,
+);

@@ -7,7 +7,7 @@ import { partOf, GEARING, newCar, specsOf, partsFor, bestPi, classUp } from './c
 import { CarJuice, JUICE } from './juice.js';
 import { BOSSES, bossOf, bossCar, nextBoss, bossRefuses, bossWager } from './boss.js';
 import { Flares, chalkLine } from './flares.js';
-import { makeDial, ZONE } from './dial.js';
+import { makeDial } from './dial.js';
 import { DragCamera, DRAG_CAMERA } from './camera.js';
 import { TRACTION, DRIVE_NAME, driveOf } from './traction.js';
 import {
@@ -53,12 +53,11 @@ const SAVE = 'kaido-drag-v1',
 export function createDrag(X) {
   const { scene, G, set, key, snd, cam, puff } = X,
     V3 = THREE.Vector3;
-  // on a phone nothing scrolls: parts are shown one kind at a time, and lists of cars a page at a time
-  const PAGE = 8;
+  // nothing scrolls: parts are shown one kind at a time, and lists of cars a page at a time
+  const PAGE = X.phone ? 8 : 15;
   let page = 0,
     kindOf = 'engine';
   const paged = (l) => {
-    if (!X.phone) return [l, ''];
     const n = Math.max(1, Math.ceil(l.length / PAGE));
     page = (page + n) % n;
     return [
@@ -348,7 +347,7 @@ export function createDrag(X) {
               .map(([n, v]) => `<button data-bv="${v}" class="${v === w.bet ? 'on' : ''}">${n}<small>${cash(v)}</small></button>`)
               .join('')}</div>` +
             `<p class="lsub" id="lbo">${outcome(w.bet)}</p>`) +
-      `</div>${X.phone ? '<button class="ghost ltest" data-da="test">Test run, no stake</button>' : ''}<div class="lriv" id="lrv">${foes(w)}</div>`
+      `</div><button class="ghost ltest" data-da="test">Test run, no stake</button><div class="lriv" id="lrv">${foes(w)}</div>`
     );
   }
   // smallest, usual, high and the most they can put down, without repeats
@@ -529,17 +528,15 @@ export function createDrag(X) {
     const all = partsFor(model(c.model));
     if (!all.includes(kindOf)) kindOf = all[0];
     return (
-      (X.phone
-        ? `<div class="lkinds">${all
-            .map(
-              (k) =>
-                `<button data-pk="${k}" class="${k === kindOf ? 'on' : ''}${plan[k] === undefined ? '' : ' plan'}">${partOf(model(c.model), k).name}</button>`,
-            )
-            .join('')}</div>`
-        : '') +
+      `<div class="lkinds">${all
+        .map(
+          (k) =>
+            `<button data-pk="${k}" class="${k === kindOf ? 'on' : ''}${plan[k] === undefined ? '' : ' plan'}">${partOf(model(c.model), k).name}</button>`,
+        )
+        .join('')}</div>` +
       classCard(s) +
       '<p class="lsub">Click a part to see what it changes. Faster and dearer cars pay more, and so do parts that gain a lot.</p>' +
-      (X.phone ? [kindOf] : all)
+      [kindOf]
         .map((k) => {
           const p = partOf(model(c.model), k);
           return (
@@ -1349,7 +1346,7 @@ export function createDrag(X) {
   };
   const cv = $('dtach'),
     g = cv.getContext('2d'),
-    dial = X.phone && makeDial(cv, matchMedia('(prefers-reduced-motion: reduce)').matches);
+    dial = makeDial(cv, matchMedia('(prefers-reduced-motion: reduce)').matches);
   D.hud = () => {
     if (!race) return;
     const c = race.me.car,
@@ -1388,127 +1385,12 @@ export function createDrag(X) {
     nb.toggle('live', c.nosOn);
     nb.toggle('done', c.nosLeft <= 0 || c.blown);
     $('dnosl').style.transform = `scaleX(${s.nosTime ? c.nosLeft / s.nosTime : 0})`;
-    if (dial)
-      dial(c, {
-        speed: kmh(c.launched ? c.v : 0).split(' ')[0],
-        unit: set.mph ? 'mph' : 'km/h',
-        flash: clamp(1 - (performance.now() - flashAt) / 420),
-      });
-    else tach(c, s);
+    dial(c, {
+      speed: kmh(c.launched ? c.v : 0).split(' ')[0],
+      unit: set.mph ? 'mph' : 'km/h',
+      flash: clamp(1 - (performance.now() - flashAt) / 420),
+    });
   };
-  /* The rev counter; a phone has its own, in dial.js. Each zone is an arc from one share of the scale to another:
-       yellow  85 to 92 percent of redline   a clean shift
-       green   92 to 95                      a perfect one
-       red     95 and up                     the limiter, and engine damage
-     and the whole ring lights up in the colour of the zone the needle is in.                       */
-  function tach(c, s) {
-    const W = cv.width,
-      x = W / 2,
-      y = 330,
-      r = 272,
-      // an electric car's dial runs from 0 to 100 percent of its power, drawn as if that were 10,000 revs
-      u = s.ev ? 10000 / s.redline : 1,
-      mx = s.ev ? 10.4 : Math.ceil(s.redline / 1000 + 0.6),
-      top = (mx * 1000) / u,
-      A = (v) => Math.PI * (0.9 + 1.2 * clamp(v / top, 0, 1)),
-      over = s.redline * TUNING.over,
-      last = c.gear >= s.gears.length,
-      green = c.launched ? c.shifts[c.gear - 1] : c.zone,
-      amber = c.launched ? [s.redline * TUNING.good, green[0]] : null,
-      within = (z) => z && c.rpm >= z[0] && c.rpm <= z[1],
-      now = c.blown ? '' : within(green) ? 'green' : within(amber) ? 'amber' : c.rpm > over ? 'red' : '',
-      lit = c.launched && last && now !== 'red' ? '' : now,
-      flash = clamp(1 - (performance.now() - flashAt) / 420),
-      arc = (a, b, w, col, rr = r) => {
-        g.beginPath();
-        g.arc(x, y, rr, A(a), A(b));
-        g.lineWidth = w;
-        g.strokeStyle = col;
-        g.stroke();
-      },
-      ring = (rr, w, col, k) => {
-        g.globalAlpha = k;
-        g.beginPath();
-        g.arc(x, y, rr, 0, 7);
-        g.lineWidth = w;
-        g.strokeStyle = col;
-        g.stroke();
-        g.globalAlpha = 1;
-      };
-    g.clearRect(0, 0, W, cv.height);
-    g.fillStyle = 'rgba(10,9,11,.78)';
-    g.beginPath();
-    g.arc(x, y, r + 26, 0, 7);
-    g.fill();
-    // the ring round the gauge can be read from the corner of the eye
-    const glow = flash > 0 ? 'green' : lit;
-    if (glow) {
-      const k = flash > 0 ? flash : 1;
-      ring(r + 30, 20, ZONE[glow], 0.28 * k);
-      ring(r + 27, 9, ZONE[glow], 0.95 * k);
-    }
-    if (flash > 0) {
-      g.globalAlpha = 0.3 * flash;
-      g.fillStyle = ZONE.green;
-      g.beginPath();
-      g.arc(x, y, r + 26, 0, 7);
-      g.fill();
-      g.globalAlpha = 1;
-    }
-    arc(0, top, 26, 'rgba(255,255,255,.14)');
-    if (amber && !last) arc(amber[0], amber[1], now === 'amber' ? 40 : 28, now === 'amber' ? '#ffc44d' : '#d99210');
-    arc(over, top, now === 'red' ? 40 : 28, now === 'red' ? ZONE.red : '#c4211a');
-    if (!c.launched || !last) arc(green[0], green[1], now === 'green' ? 50 : 38, now === 'green' ? ZONE.green : '#1fc45a');
-    // engine heat, once it has been held in the red
-    if (c.stress > 0.05) arc(0, top * clamp(c.stress / TUNING.blow), 7, ZONE.red, r - 98);
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    for (let i = 0; i <= Math.floor(mx) * 2; i++) {
-      const a = A((i * 500) / u),
-        big = i % 2 === 0,
-        c0 = Math.cos(a),
-        s0 = Math.sin(a);
-      g.beginPath();
-      g.moveTo(x + c0 * (r - 18), y + s0 * (r - 18));
-      g.lineTo(x + c0 * (r - (big ? 40 : 28)), y + s0 * (r - (big ? 40 : 28)));
-      g.lineWidth = big ? 5 : 2.5;
-      g.strokeStyle = (i * 500) / u >= over ? '#ff6a5e' : '#f3f1ee';
-      g.stroke();
-      if (big && (mx <= 9 || i % 4 === 0)) {
-        g.fillStyle = '#f3f1ee';
-        g.font = `600 34px ${FN}`;
-        g.fillText(s.ev ? i * 5 : i / 2, x + c0 * (r - 66), y + s0 * (r - 66));
-      }
-    }
-    const a = A(c.rpm),
-      ink = now ? ZONE[now] : '#fff';
-    g.lineCap = 'round';
-    for (const [w, k] of now
-      ? [
-          [24, 0.3],
-          [10, 1],
-        ]
-      : [[9, 1]]) {
-      g.globalAlpha = k;
-      g.beginPath();
-      g.moveTo(x + Math.cos(a) * 92, y + Math.sin(a) * 92);
-      g.lineTo(x + Math.cos(a) * (r + 8), y + Math.sin(a) * (r + 8));
-      g.lineWidth = w;
-      g.strokeStyle = ink;
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-    g.lineCap = 'butt';
-    g.fillStyle = lit ? ink : '#fff';
-    g.font = `700 150px ${FN}`;
-    g.fillText(s.ev ? (c.launched ? 'D' : Math.round((c.rpm / s.redline) * 100) + '%') : c.launched ? c.gear : 'N', x, y - 8);
-    g.fillStyle = '#fff';
-    g.font = `700 62px ${FN}`;
-    g.fillText(kmh(c.launched ? c.v : 0).split(' ')[0], x, y + 108);
-    g.font = `600 26px ${FN}`;
-    g.fillStyle = '#d9d2cc';
-    g.fillText(set.mph ? 'mph' : 'km/h', x, y + 150);
-  }
   /** What the main menu shows of the player's drag career. */
   // the player's cars, which race mode drives too
   D.own = () => garage;

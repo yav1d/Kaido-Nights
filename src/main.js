@@ -2584,7 +2584,7 @@ function camera(dt) {
     }
     const wide = G.gar || D.open;
     G.md = damp(G.md || 5.9, G.gar === 'wheels' ? 6.2 : G.gar === 'plate' ? 5.4 : wide ? 7.2 : (G.far ?? 5.9), 5, dt);
-    G.mx = damp(G.mx || 0, wide ? (PHONE ? (D.open ? 0 : -520) : -400) : 50, 7, dt);
+    G.mx = damp(G.mx || 0, D.open ? 0 : wide ? (PHONE ? -520 : -400) : 50, 7, dt);
     const c = p.o.position,
       d = G.md,
       a = -track.at(p.s, {}).h + G.orbit,

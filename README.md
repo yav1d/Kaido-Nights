@@ -36,7 +36,9 @@
 | Drag mode: body pitch, smoke, flames, blurred rims | `src/drag/juice.js` |
 | Drag mode: what the cars cost | `src/drag/prices.js` |
 | Drag mode: brackets, stakes, XP, pink slips | `src/drag/lobby.js` |
-| Drag mode: screens and gauges | `src/drag/mode.js` |
+| Drag mode: screens | `src/drag/mode.js` |
+| Drag mode: rev counter | `src/drag/dial.js` |
+| Drag mode: layout of the garage, computer and phone | `src/drag/glass.css` |
 | iPhone version: touch buttons, layout | `src/phone/pad.js`, `src/phone/phone.css` |
 | Tests (`npm test`) | `test/` |
 | Web start page | `index.html` |

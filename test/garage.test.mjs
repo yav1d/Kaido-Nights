@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { CarLoader } from '../src/garage/loader.js';
 import { choose, classOf, brackets, rowsInView } from '../src/garage/filter.js';
 import { CARS } from '../src/cars/specs.js';
@@ -145,4 +146,9 @@ test('from every driver seat the road shows above the dashboard', () => {
     const eye = at(c.top, c.roofF + 0.3) - (c.eyeD || 0.19);
     assert.ok(eye > at(c.top, c.cowl) + 0.03, c.id);
   }
+});
+
+test('every car has its picture, and every picture its car', () => {
+  const pics = readdirSync('src/garage/thumbs').map((f) => f.replace('.webp', ''));
+  assert.deepEqual(pics.sort(), CARS.map((c) => c.id).sort());
 });
