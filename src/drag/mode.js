@@ -20,9 +20,12 @@ import {
   freeRace,
   shiftPay,
   partsValue,
+  strip,
 } from './lobby.js';
 import { CLASSES, classOf } from '../garage/filter.js';
 import { listPrice, RETIRED } from './prices.js';
+import { bandName } from './band.js';
+import { chance, levelFor, playerTimes, rivalTimes } from './odds.js';
 import THUMBS from 'thumbs';
 /* Drag mode as the player meets it: the lobby, the strip, the side-on camera and the instruments. The rules and the
    physics live in race.js and physics.js; this file only feeds them input and shows what they report.             */
@@ -106,6 +109,9 @@ export function createDrag(X) {
         g.cash += sum;
         if (back.length)
           note = `${back.length === 1 ? 'One of your cars has' : `${back.length} of your cars have`} left the game. You got ${cash(sum)} back for ${back.length === 1 ? 'it' : 'them'}.`;
+        const off = g.cars.reduce((a, c) => a + strip(c, model(c.model)), 0);
+        g.cash += off;
+        if (off) note += `${note ? ' ' : ''}The Works build is now only for some cars. You got ${cash(off)} back for yours.`;
       }
     } catch {}
     return g || DragGarage.fresh(STARTERS);
@@ -264,6 +270,7 @@ export function createDrag(X) {
       bar('Weight', s.mass.toLocaleString() + ' kg', 1 - (s.mass - 900) / 1900, 1 - (p.mass - 900) / 1900) +
       bar('Grip', s.grip.toFixed(2) + ' g', (s.grip - 0.9) / 0.9, (p.grip - 0.9) / 0.9) +
       `<li><span>Drive</span><i class="none"></i><b>${s.drive}</b></li>` +
+      `<li><span>Pulls at</span><i class="none"></i><b>${bandName(s.band)}</b></li>` +
       bar('To ceiling', own - s.pi + ' points', 1 - (own - s.pi) / BRACKET);
     $('ltabs').innerHTML = Object.entries(TABS)
       .map(([k, n]) => `<button data-dt="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`)
@@ -317,7 +324,31 @@ export function createDrag(X) {
       [w.max === Math.floor(garage.cash / 50) * 50 ? 'All in' : 'Maximum', w.max],
     ].filter(([, v], i, l) => v <= w.max && l.findIndex((q) => q[1] === v) === i);
   const outcome = (b) => `Win and you have ${cash(garage.cash + b)}. Lose and you have ${cash(garage.cash - b)}.`;
+  /* How hard each rival is to beat in the player's car, as a color and a word by their rating. Working it out takes a
+     moment, so the list is drawn first and filled in one rival at a time; what is known is kept until a car changes. */
+  let myRuns = { key: '', t: null },
+    oddsT = 0;
+  const rivalRuns = new WeakMap();
+  const myKey = () => JSON.stringify([garage.car.model, garage.car.parts, garage.car.gearing]);
+  const oddsOf = (r) => (myRuns.t && myRuns.key === myKey() && rivalRuns.has(r) ? levelFor(chance(myRuns.t, rivalRuns.get(r))) : null);
+  const rated = (r) => {
+    const [, tone, says] = oddsOf(r) || [0, '', '&nbsp;'];
+    return `<strong class="odds ${tone}">${r.pi}<small>${says}</small></strong>`;
+  };
+  function fillOdds() {
+    clearTimeout(oddsT);
+    oddsT = setTimeout(() => {
+      const i = lobby.findIndex((r) => !oddsOf(r));
+      if (i < 0 || !D.open || tab !== 'race') return;
+      const r = lobby[i];
+      if (myRuns.key !== myKey()) myRuns = { key: myKey(), t: playerTimes(specs(garage.car)) };
+      else rivalRuns.set(r, rivalTimes(specs(r.car), r.skill));
+      document.querySelectorAll('#lrv .odds').forEach((e, k) => lobby[k] && (e.outerHTML = rated(lobby[k])));
+      fillOdds();
+    }, 16);
+  }
   function foes(w) {
+    fillOdds();
     return lobby
       .map((r, i) => {
         const q = specs(r.car),
@@ -331,7 +362,7 @@ export function createDrag(X) {
             : kind === 'free'
               ? 'Races for fun'
               : `Bets up to ${cash(r.brings)}`
-        }</span><strong>${r.pi}</strong><button data-dr="${i}" class="${short ? 'short' : ''}" ${no ? 'disabled' : ''}>${
+        }</span>${rated(r)}<button data-dr="${i}" class="${short ? 'short' : ''}" ${no ? 'disabled' : ''}>${
           kind === 'pinks' ? 'Race for pinks' : kind === 'free' ? 'Free race' : `Race for ${cash(agreed(w.bet, r))}`
         }</button></div>`;
       })
@@ -366,7 +397,7 @@ export function createDrag(X) {
     const u = upgrade(),
       now = CLASSES.find((q) => q[0] === classOf(s.pi));
     if (!u)
-      return `<div class="lup"><div>${chip(now)}<p><b>${s.pi >= CLASSES.at(-1)[1] ? 'Top class reached' : 'Fully built'}</b><span>There is no class above this.</span></p></div></div>`;
+      return `<div class="lup"><div>${chip(now)}<p><b>${s.pi >= CLASSES.at(-1)[1] ? 'Top class reached' : 'Fully built'}</b><span>${s.pi >= CLASSES.at(-1)[1] ? 'There is no class above this.' : 'This is as far as this car can go.'}</span></p></div></div>`;
     const short = u.cost - garage.cash;
     return `<div class="lup"><div>${chip(now, s.pi)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>${chip([u.to, 0, u.color], u.pi)}<p><b>Move up to class ${u.to}</b><span>Fits ${Object.entries(
       u.parts,
@@ -547,6 +578,7 @@ export function createDrag(X) {
       row('Power', s.hp, n.hp, (v) => Math.round(v) + ' hp') +
       row('Weight', s.mass, n.mass, (v) => Math.round(v).toLocaleString('en-US') + ' kg', true) +
       row('Grip', s.grip, n.grip, (v) => v.toFixed(2) + ' g') +
+      `<li><span>Pulls at</span><b>${bandName(n.band)}</b><i>${n.drive}</i></li>` +
       `<li><span>Fully built</span><b>${bestPi(m)}</b><i>class ${classOf(bestPi(m))}</i></li>` +
       `</ul><div class="pay"><b>${cash(price)}</b><span>${
         look.state === 'loading'

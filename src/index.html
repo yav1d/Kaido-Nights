@@ -6,7 +6,7 @@
     <title>Kaido Nights</title>
     <meta
       name="claude:search"
-      content="Kaido Nights is a 3D highway racing game played with the keyboard. Pick one of fifty-eight cars by category, from street legends to a hypercar, a turbo wagon and convertibles, edit its paint, wheels, wing, stance, number plate and tuning in the garage, switch lanes with A and D through traffic, and race five rivals or cruise for near misses. Third-person, cockpit and hood cameras; sunset bay highway, midnight Tokyo-style expressway and desert canyon."
+      content="Kaido Nights is a 3D highway racing game played with the keyboard. Pick one of fifty-nine cars by category, from street legends to a hypercar, a turbo wagon and convertibles, edit its paint, wheels, wing, stance, number plate and tuning in the garage, switch lanes with A and D through traffic, and race five rivals or cruise for near misses. Third-person, cockpit and hood cameras; sunset bay highway, midnight Tokyo-style expressway and desert canyon."
     />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -1961,6 +1961,26 @@
       .lriv .pic .up {
         grid-row: 3;
         color: #8be9a8;
+      }
+      /* a rival's rating, colored by how hard they are to beat */
+      .lriv .odds {
+        display: grid;
+        justify-items: center;
+        line-height: 1;
+      }
+      .lriv .odds small {
+        margin-top: 4px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .lriv .easy {
+        color: #5fe08a;
+      }
+      .lriv .even {
+        color: #ffc14d;
+      }
+      .lriv .hard {
+        color: #ff7a6b;
       }
       .lriv .pic strong,
       .lriv .pic > button {

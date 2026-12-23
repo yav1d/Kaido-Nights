@@ -65,6 +65,7 @@ export const VALUE = {
   ostro: 1700,
   skoll: 3300,
   hati: 4000,
+  munja: 2900,
   orrery: 5000,
   kagero: 6200,
 };
@@ -117,6 +118,7 @@ export const PART_PRICE = {
   pi: 1200, // the car the base prices are for...
   list: 19000,
   growth: 340, // rating points that multiply a price by e; slower than the stakes grow, so faster cars still get ahead
+  under: 130, // the same for cars slower than that one
   value: 0.15, // power of the dealer price
   gain: 0.75, // power of the rating gained, against what the same step gives an ordinary car
   least: 0.5, // and the furthest that gain can move a price
@@ -124,13 +126,13 @@ export const PART_PRICE = {
 };
 // rating points each step adds to an ordinary car
 const USUAL = {
-  engine: [27, 28, 31],
-  induction: [41, 42, 45],
+  engine: [29, 30, 34],
+  induction: [44, 45, 48],
   transmission: [16, 15, 15],
-  tires: [9, 10, 9],
-  weight: [18, 20, 24],
-  nos: [24, 8, 11],
-  works: [97, 113, 212],
+  tires: [9, 8, 7],
+  weight: [20, 21, 27],
+  nos: [36, 12, 17],
+  works: [100, 115, 212],
 };
 const steps = new Map();
 /** What each level of each part costs on this model, on top of the level below it: { part: [0, $, $, $] }. */
@@ -140,7 +142,8 @@ export function partPrices(id) {
       P = PART_PRICE,
       pi = (parts) => specsOf(newCar(id, { parts }), c).pi,
       stock = pi({}),
-      car = Math.exp((stock - P.pi) / P.growth) * (listPrice(id) / P.list) ** P.value,
+      // below the ordinary car they fall faster than the stakes do, or the slowest cars could never pay for a part
+      car = Math.exp((stock - P.pi) / (stock < P.pi ? P.under : P.growth)) * (listPrice(id) / P.list) ** P.value,
       out = {};
     for (const k of partsFor(c)) {
       const at = [0, 1, 2, 3].map((l) => pi({ [k]: l }));

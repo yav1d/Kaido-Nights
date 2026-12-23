@@ -22,6 +22,7 @@ import varan from './scans/varan.bin';
 import bastion from './scans/bastion.bin';
 import orrery from './scans/orrery.bin';
 import hati from './scans/hati.bin';
+import munja from './scans/munja.bin';
 import haneul from './scans/haneul.bin';
 import cometa from './scans/cometa.bin';
 import kodiak from './scans/kodiak.bin';
@@ -79,6 +80,7 @@ const FILES = {
     bastion,
     orrery,
     hati,
+    munja,
     haneul,
     cometa,
     kodiak,

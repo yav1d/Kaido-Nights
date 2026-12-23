@@ -77,7 +77,7 @@ export function cleanRun(s) {
         }
         car.step(STEP, car.foot);
       }
-      return { et: car.et || 40, time60: car.time60, trap: car.trap };
+      return { et: car.et || 40, time60: car.time60, trap: car.trap, nosAt };
     };
   // a strong car has to wait for a high gear: any lower and the shot only spins the tires
   const from = !s.nosTime ? [2] : one ? [0.5, 1, 2, 3, 4] : s.gears.map((g, i) => i + 1).slice(1);

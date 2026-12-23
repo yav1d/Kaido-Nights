@@ -1,4 +1,5 @@
 import { PART_KEYS, PARTS, newCar, partsFor, specsOf } from './cardata.js';
+import { cleanRun } from './race.js';
 import { partPrices, partsCost } from './prices.js';
 /* Who races whom and for what: rating brackets, the lobby, the player's drag garage and what a race settles. */
 export const BRACKET = 25,
@@ -77,6 +78,28 @@ export const partsValue = (car) =>
     0,
   );
 
+/** The final drive a good mechanic would pick: the quickest of three. */
+function tuned(car, c) {
+  const time = (final) => cleanRun(specsOf({ ...car, gearing: { final, first: 1 } }, c)).et;
+  return [1, 0.9, 0.8].map((f) => [time(f), f]).reduce((a, b) => (b[0] < a[0] ? b : a))[1];
+}
+/** Take off parts this model can no longer have, and return what they cost. */
+export function strip(car, c) {
+  let back = 0;
+  for (const k of PART_KEYS) {
+    const lv = Math.max(car.parts[k] || 0, car.owned?.[k] || 0);
+    if (!lv || partsFor(c).includes(k)) continue;
+    const base = PARTS[k].levels.slice(1, lv + 1).reduce((a, l) => a + l.price, 0),
+      paid = partsValue(car),
+      rest = { ...car.parts, ...car.owned, [k]: 0 },
+      sum = car.paid === undefined ? base : Math.min(paid, Math.max(base, paid - partsCost(car.model, rest)));
+    car.paid = paid - sum;
+    car.parts[k] = 0;
+    if (car.owned) car.owned[k] = 0;
+    back += sum;
+  }
+  return back;
+}
 /** Matchmaking: rivals whose rating falls inside the bracket, built from random cars and random parts. */
 export function makeLobby(top, models, n = 4, rnd = Math.random) {
   const stock = models.map((c) => ({ c, pi: specsOf(newCar(c.id), c).pi })).filter((m) => m.pi <= top && m.pi > top - 420),
@@ -100,12 +123,14 @@ export function makeLobby(top, models, n = 4, rnd = Math.random) {
     }
     if (!inBracket(s.pi, top)) continue;
     car.paid = partsCost(c.id, car.parts);
-    const free = NAMES.filter((q) => !out.some((r) => r.name === q));
+    const free = NAMES.filter((q) => !out.some((r) => r.name === q)),
+      skill = Math.min(0.96, Math.max(0.15, 0.25 + ((top - 1100) / 1000) * 0.45 + (rnd() - 0.4) * 0.4));
+    if (skill > 0.5) car.gearing.final = tuned(car, c);
     out.push({
       name: free[Math.floor(rnd() * free.length)],
       car,
       pi: s.pi,
-      skill: Math.min(0.96, Math.max(0.15, 0.25 + ((top - 1100) / 1000) * 0.45 + (rnd() - 0.4) * 0.4)),
+      skill,
       // about one in three will put their car up
       pinks: rnd() < 0.35,
       // and each has their own idea of a big bet

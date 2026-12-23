@@ -6,8 +6,10 @@ import { rng } from '../src/engine/util.js';
 import { DRIVETRAIN, driveOf } from '../src/drag/traction.js';
 import { DragCar, STEP, QUARTER, TUNING, wheelForce, tyreForce, torqueAt, roadRpm } from '../src/drag/physics.js';
 import { RaceManager, Driver, PHASE, cleanRun } from '../src/drag/race.js';
-import { newCar, specsOf, PART_KEYS, bestPi, classUp, partsFor, partOf } from '../src/drag/cardata.js';
+import { newCar, specsOf, PART_KEYS, bestPi, classUp, partsFor, partOf, SLEEPERS, RATING } from '../src/drag/cardata.js';
 import { balance, listPrice, partPrices, partsCost, VALUE } from '../src/drag/prices.js';
+import { BAND } from '../src/drag/band.js';
+import { chance, levelFor, playerTimes, rivalTimes } from '../src/drag/odds.js';
 import { CLASSES, classOf } from '../src/garage/filter.js';
 import {
   DragGarage,
@@ -25,6 +27,7 @@ import {
   XP,
   shiftPay,
   partsValue,
+  strip,
 } from '../src/drag/lobby.js';
 const pool = CARS,
   electric = CARS.filter((c) => c.eng.ev),
@@ -398,7 +401,7 @@ test('the first car is a few wins away, and a car on offer cannot be sold on at 
   const seen = new Set(Array.from({ length: 40 }, (_, i) => offerOf(pool, i)));
   assert.ok(seen.size > 10 && [...seen].every((id) => pool.some((c) => c.id === id)));
 });
-test('every car can be raised one class at a time to X, and no further', () => {
+test('every car can be raised one class at a time as far as its parts go, and no further', () => {
   for (const c of pool) {
     const g = DragGarage.fresh([c.id]),
       order = CLASSES.map((k) => k[0]);
@@ -408,7 +411,7 @@ test('every car can be raised one class at a time to X, and no further', () => {
       const pi = specsOf(g.car, c).pi,
         u = classUp(g.car, c, (k, l) => g.fitCost(g.car, k, l));
       if (!u) {
-        assert.equal(classOf(pi), 'X', c.id);
+        assert.equal(classOf(pi), classOf(bestPi(c)), c.id);
         break;
       }
       assert.equal(order.indexOf(u.to), order.indexOf(classOf(pi)) + 1);
@@ -418,6 +421,49 @@ test('every car can be raised one class at a time to X, and no further', () => {
       assert.equal(classOf(specsOf(g.car, c).pi), u.to, c.id);
     }
   }
+});
+test('cars differ in how far they can go: a few sleepers, the rest a class or two, the fastest least', () => {
+  const gain = (c) => bestPi(c) - S(c.id).pi,
+    avg = (l) => l.reduce((a, c) => a + gain(c), 0) / l.length,
+    deep = pool.filter((c) => SLEEPERS.has(c.id) || c.tune),
+    rest = pool.filter((c) => !deep.includes(c)),
+    top = rest.filter((c) => classOf(S(c.id).pi) === 'X');
+  assert.ok(deep.length > 5 && deep.length < pool.length / 3);
+  assert.ok(Math.min(...deep.map(gain)) > Math.max(...rest.map(gain)) + 100);
+  assert.ok(deep.every((c) => classOf(bestPi(c)) === 'X'));
+  assert.ok(rest.some((c) => classOf(bestPi(c)) !== 'X'));
+  assert.ok(avg(top) < avg(rest.filter((c) => !top.includes(c))) - 80);
+});
+test('cars of the same rating are as quick as each other, whatever kind they are', () => {
+  // log of the time a clean run takes, over what the rating promises
+  const off = (c) => {
+      const s = S(c.id);
+      return Math.log(cleanRun(s).et) + s.pi / RATING.scale;
+    },
+    kinds = { ev: pool.filter((c) => c.eng.ev) };
+  for (const d of ['AWD', 'RWD', 'FWD']) kinds[d] = pool.filter((c) => !c.eng.ev && S(c.id).drive === d);
+  const means = Object.values(kinds).map((l) => l.reduce((a, c) => a + off(c), 0) / l.length);
+  assert.ok(Math.max(...means) - Math.min(...means) < 0.025, means.join());
+});
+test('a low-rev car wins the start and a high-rev car wins the finish', () => {
+  const c = spec('falke'),
+    make = (id) => torqueAt(specsOf(newCar(id), { ...c, id }).curve, 0.3 * c.eng.red);
+  assert.ok(make('warhawk') > make('falke') && make('falke') > make('fujin'));
+  const end = (id) => torqueAt(specsOf(newCar(id), { ...c, id }).curve, 0.92 * c.eng.red);
+  assert.ok(end('warhawk') < end('falke') && end('falke') < end('fujin'));
+  assert.ok(Object.keys(BAND).every((id) => CARS.some((q) => q.id === id)));
+});
+test('a works build a car can no longer have is taken off and paid back', () => {
+  const g = DragGarage.fresh(['bison']),
+    car = g.car,
+    c = spec('bison');
+  car.parts.works = 2;
+  const worth = partsValue(car),
+    back = strip(car, c);
+  assert.equal(car.parts.works, 0);
+  assert.equal(back, worth);
+  assert.equal(partsValue(car), 0);
+  assert.equal(strip(car, c), 0);
 });
 test('parts cost more on faster and dearer cars, and where they gain more', () => {
   const full = (c) => Object.fromEntries(partsFor(c).map((k) => [k, 3])),
@@ -629,4 +675,15 @@ test('perfect shifts pay by the rating of the car, win or lose', () => {
   assert.equal(pay(false, true), 3 * shiftPay(1500));
   assert.equal(pay(false, false), 0);
   assert.equal(pay(true, true, { pink: true }), 3 * shiftPay(1500));
+});
+test('the color of a rival follows the car, the parts and the driver', () => {
+  const s = S('bison'),
+    me = playerTimes(s),
+    at = (id, skill, o) => chance(me, rivalTimes(S(id, o), skill));
+  // the same car is harder to beat with a better driver, and a faster car harder still
+  assert.ok(at('bison', 0.2) > at('bison', 0.95));
+  assert.equal(levelFor(at('koma', 0.5))[1], 'easy');
+  assert.equal(levelFor(at('munja', 0.5))[1], 'hard');
+  assert.ok(chance(playerTimes(S('bison', { parts: { tires: 3, weight: 3 } })), rivalTimes(s, 0.6)) > at('bison', 0.6));
+  assert.deepEqual([0, 0.39, 0.4, 0.64, 0.65, 1].map((p) => levelFor(p)[1]), ['hard', 'hard', 'even', 'even', 'easy', 'easy']);
 });

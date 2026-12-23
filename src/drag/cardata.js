@@ -1,6 +1,7 @@
-import { clamp, lerp } from '../engine/util.js';
+import { clamp, lerp, smooth } from '../engine/util.js';
 import { curveShape, torqueAt, QUARTER } from './physics.js';
 import { driveOf } from './traction.js';
+import { band, bandOf } from './band.js';
 import { CLASSES, nextClass } from '../garage/filter.js';
 /* Cars as things you own: which model, which parts, how it is geared, and what it is rated.
 
@@ -68,10 +69,10 @@ export const PARTS = {
       { name: 'Direct port', price: 8600, time: 3.2, mul: 1.45 },
     ],
   },
-  // only for cars that the parts above cannot take to the top class
+  // only for the cars in SLEEPERS
   works: {
     name: 'Works build',
-    about: 'A new engine and chassis, for cars that run out of upgrades',
+    about: 'A new engine and chassis, for the few cars with far more in them',
     levels: [
       { name: 'Stock', mass: 1 },
       { name: 'Street build', price: 14000, power: 1.2, grip: 0.06, mass: 0.96 },
@@ -90,7 +91,7 @@ const ELECTRIC = {
     about: 'Not fitted as standard. One shot of extra torque per race',
     levels: ['None', 'Boost module', 'Twin module', 'Full discharge'],
   },
-  works: { about: 'New motors and a new chassis, for cars that run out of upgrades' },
+  works: { about: 'New motors and a new chassis, for the few cars with far more in them' },
 };
 /** A part as it is called on this car: { name, about, levels }. */
 export function partOf(c, k) {
@@ -120,7 +121,10 @@ export function specsOf(car, c) {
     tr = level(car, 'transmission'),
     ti = level(car, 'tires'),
     wk = level(car, 'works');
-  let k = (level(car, 'engine').power || 1) * (level(car, 'induction').power || 1);
+  // a car that leaves the factory near the limit has less left to find: its engine parts add down to half as much
+  const room = 1 - 0.5 * smooth(0.35, 0.85, e.kw / c.mass),
+    adds = (p) => 1 + ((level(car, p).power || 1) - 1) * room;
+  let k = adds('engine') * adds('induction');
   if (c.tune) {
     // a project car with its own build sheet: engine and turbo levels walk along it together
     const at = ((car.parts.engine + car.parts.induction) / 6) * 3,
@@ -134,15 +138,19 @@ export function specsOf(car, c) {
     // `base` is the share of its revs at which an electric motor reaches full power, which gives the torque it must have
     tq = Math.max(e.tq, e.ev ? (e.kw * 9549) / (e.base * e.red) : 0) * k;
   // Pulls along its torque curve until it reaches full power, holds that, then tails off toward the redline
-  const curve = [];
+  const curve = [],
+    b = bandOf(c.id);
   // An electric motor gives all its torque from standstill, until that is all the power there is
   for (let r = 0.1; r <= 1.021; r += 0.04) {
     const rpm = r * e.red,
-      cap = (kw * 1000) / (rpm / 9.5493);
-    curve.push([rpm, Math.min(e.ev ? tq : tq * curveShape(r, turbo), cap) * (1 - 0.12 * clamp((r - 0.86) / 0.16))]);
+      [pull, top] = band(b, r, e.ev),
+      cap = ((kw * 1000) / (rpm / 9.5493)) * top;
+    curve.push([rpm, Math.min((e.ev ? tq : tq * curveShape(r, turbo)) * pull, cap) * (1 - 0.12 * clamp((r - 0.86) / 0.16))]);
   }
   const s = {
     model: c.id,
+    band: b,
+    works: car.parts.works || 0,
     ev: !!e.ev,
     mass: Math.round(c.mass * level(car, 'weight').mass * wk.mass),
     kw,
@@ -168,12 +176,86 @@ export function specsOf(car, c) {
   s.pi = rate(s);
   return s;
 }
-/* Performance index: one number from power to weight and grip. It times an ideal car with the same power, weight and grip
-   (every gear change instant, engine always at full power), then allows for the real gearbox and the nitrous, with a
-   little extra for bare power to weight so a part always counts even on a car that is short of grip. The scale is
-   logarithmic, so ten points are worth the same share of a run at 1200 as at 2000.
-   Gearing is left out on purpose: a good set-up is an edge that costs no rating.                                  */
-export const RATING = { scale: 1500, zero: 33.415, a: 0.15, b: 0.969, pw: 0.015, shift: 0.095, nos: 0.02 };
+/* Performance index: one number for how quick a car is over a quarter mile. It times an ideal car with the same power,
+   weight and grip (every gear change instant, engine always at full power), then allows for the real gearbox, the nitrous
+   and PAR, with a little extra for bare power to weight so a part always counts even on a car that is
+   short of grip. The scale is logarithmic, so ten points are worth the same share of a run at 1200 as at 2000.
+   All the figures come from clean runs of every car in dozens of builds: two cars with the same rating are as quick as
+   each other, whatever kind of car they are. Gearing is left out on purpose: a good set-up is an edge that costs no
+   rating.                                                                                                           */
+export const RATING = {
+  scale: 1500,
+  zero: 33.415,
+  a: 2.4675, // log of the time of an average car whose ideal time is 11 seconds
+  pw: 0.015,
+  shift: 0.0865,
+  nos: 0.029,
+  wild: 0.002, // each level of the works build makes a car harder to drive well, and it is rated a little lower for it
+  easy: 0.008, // an electric car leaves its driver nothing to get wrong, and is rated a little higher for it
+};
+/** How each car's real times follow what its figures promise, in thousandths: how far off it is as an 11 second car, and
+    how closely it follows as it gets quicker. Its gears, power band and launch are all in here. */
+const PAR = {
+  raijin: [-11, 980],
+  falke: [-3, 1023],
+  shiro: [21, 1056],
+  sidewinder: [-34, 976],
+  hati: [7, 913],
+  varan: [-11, 965],
+  akatsuki: [47, 1141],
+  warhawk: [-28, 897],
+  isuka: [-27, 846],
+  kogarashi: [25, 977],
+  akuma: [-4, 993],
+  kagero: [5, 919],
+  hibana: [-40, 966],
+  soprano: [57, 1112],
+  ostro: [-1, 919],
+  fujin: [38, 1009],
+  rinocero: [11, 1008],
+  kolibri: [10, 1010],
+  raiden: [-13, 941],
+  nightjar: [-1, 931],
+  vortex: [-3, 965],
+  solene: [-14, 968],
+  skoll: [-7, 919],
+  corsaro: [15, 924],
+  helix: [-92, 880],
+  halberd: [1, 961],
+  dachs: [-9, 913],
+  kitsune: [-5, 1037],
+  haneul: [7, 1029],
+  masu: [18, 1002],
+  norra: [-83, 950],
+  hayate: [-3, 1021],
+  homura: [-12, 930],
+  bastion: [4, 1020],
+  brisa: [7, 1043],
+  koma: [36, 907],
+  luchs: [7, 984],
+  tancho: [4, 937],
+  cometa: [4, 954],
+  tombo: [-11, 991],
+  fulmine: [36, 1042],
+  kestrel: [40, 1048],
+  tsurugi: [-6, 1042],
+  orrery: [13, 983],
+  saetta: [25, 1019],
+  taeyang: [8, 948],
+  bergwolf: [0, 1002],
+  yamaneko: [-7, 905],
+  kodiak: [4, 934],
+  hagane: [10, 1069],
+  zefiro: [-42, 890],
+  bison: [-19, 936],
+  basalt: [16, 1080],
+  munja: [-60, 921],
+  kazan: [43, 945],
+  tabi: [33, 1005],
+  oni: [5, 948],
+  mozu: [-12, 862],
+  mastiff: [0, 949],
+};
 // Peak power flatters an engine that only makes it for a moment, so count the average over the revs a race uses
 const usedPower = (s) => {
   // an electric car has a single gear and sweeps through most of its range in it
@@ -201,26 +283,26 @@ export function idealTime(s) {
 }
 export const rate = (s) => {
   const r = RATING,
+    [off, slope] = PAR[s.model] || [0, 970],
     ln =
       r.a +
-      r.b * Math.log(idealTime(s)) -
+      off / 1000 +
+      (slope / 1000) * Math.log(idealTime(s) / 11) -
       r.pw * Math.log(s.hp / s.mass / 0.35) +
       r.shift * s.shiftTime -
-      r.nos * s.nosTime * (s.nosMul - 1);
+      r.nos * s.nosTime * (s.nosMul - 1) -
+      (s.ev ? r.easy : 0) +
+      r.wild * s.works;
   return Math.round(r.scale * (Math.log(r.zero) - ln));
 };
 
-const full = (keys) => Object.fromEntries(keys.map((k) => [k, 3])),
-  usable = new Map();
-/** The parts a model can take: the works build is there only for cars that need it to get properly into the top class. */
-export function partsFor(c) {
-  if (!usable.has(c.id)) {
-    const can = PART_KEYS.filter((k) => !(c.eng.ev && k === 'transmission')),
-      plain = can.filter((k) => k !== 'works');
-    usable.set(c.id, specsOf(newCar(c.id, { parts: full(plain) }), c).pi < TOP_CLASS + 19 ? can : plain);
-  }
-  return usable.get(c.id);
-}
+const full = (keys) => Object.fromEntries(keys.map((k) => [k, 3]));
+/* How far a car can go. Most stop about two classes above where they started. These few can be taken all the way up with
+   the works build: light or ordinary cars whose engines are known to hold far more than they left the factory with. */
+export const SLEEPERS = new Set('koma kazan akatsuki yamaneko raiden mozu shiro dachs kogarashi homura isuka'.split(' '));
+/** The parts a model can take. */
+export const partsFor = (c) =>
+  PART_KEYS.filter((k) => !(c.eng.ev && k === 'transmission') && !(k === 'works' && !SLEEPERS.has(c.id)));
 /** The rating with every part fitted. */
 export const bestPi = (c) => specsOf(newCar(c.id, { parts: full(partsFor(c)) }), c).pi;
 /**

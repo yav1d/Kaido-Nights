@@ -28,6 +28,7 @@ const TRIM = {
   homura: { a: '#232427', b: '#2b2d31', s: '#8e939a', t: 'plastic', w: 0 },
   skoll: { a: '#1d1f22', b: '#b8480f', s: '#d9dcdf', t: 'carbon', w: '#e8590f', l: '#ff8a3c' },
   hibana: { a: '#1e2125', b: '#c6c9ca', s: '#17aebf', t: 'metal', w: '#17aebf', l: '#4fe4f5' },
+  munja: { a: '#1c1f22', b: '#2a2e32', s: '#4fce86', t: 'carbon', w: '#4fce86', l: '#6cf0b0' },
   hayate: { a: '#222428', b: '#2a2d33', s: '#b8202a', t: 'carbon', w: '#a3151b' },
   tsurugi: { a: '#1d1f22', b: '#761216', s: '#d22a2e', t: 'carbon', w: '#a3151b', l: '#ff4a3c' },
   tombo: { a: '#1f1d1b', b: '#94683a', s: '#d8b98a', t: 'plastic', w: 0 },
