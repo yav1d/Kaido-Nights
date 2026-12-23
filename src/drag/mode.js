@@ -891,7 +891,7 @@ export function createDrag(X) {
     build();
     sync(0.01);
     X.world().update(a.s, 99);
-    snd.engine(a.spec.eng.cyl);
+    snd.engine(a.spec);
     X.setUI('drag');
     $('drag').classList.toggle('ev', mine.me.ev);
     $('dnosn').textContent = mine.me.ev ? 'Power boost' : 'Nitrous';

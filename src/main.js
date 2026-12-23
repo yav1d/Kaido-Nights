@@ -1917,7 +1917,7 @@ function start(pick = rivals()) {
     back: false,
   });
   world.update(G.me.s, 99);
-  snd.engine(G.me.spec.eng.ev ? 0 : G.me.spec.eng.cyl);
+  snd.engine(G.me.spec);
   camS.init = false;
   post.has = false;
   setUI('hud');
@@ -3852,6 +3852,7 @@ function render(dt) {
     rpm: rv ? rv.rpm : p.rpm,
     red: p.spec.eng.red,
     load: rv ? rv.load : p.load || 0,
+    cut: !rv && play && p.shift > 0 && !p.spec.eng.ev,
     boost: p.spec.eng.turbo ? p.boost : 0,
     v: p.v,
     inside: play && set.cam === 2,
@@ -3865,6 +3866,31 @@ function render(dt) {
     nos: p.nosOn ? 1 : 0,
     tow: p.tow || 0,
   });
+  snd.near(play && G.state !== 'pause' && G.state !== 'results' ? besides(p) : null);
+}
+/** The rival that is heard: the nearest one, unless they are all far off. */
+function besides(p) {
+  let best = null,
+    d = 50;
+  for (const o of G.cars) {
+    if (o === p || !o.spec?.eng) continue;
+    // whoever is heard now keeps the turn until another is clearly nearer
+    const q = Math.hypot(o.s - p.s, o.lat - p.lat) * (o.spec.id === snd.whoId ? 0.75 : 1);
+    if (q < d) {
+      d = q;
+      best = o;
+    }
+  }
+  return (
+    best && {
+      spec: best.spec,
+      rpm: best.rpm || best.spec.eng.idle || 0,
+      load: best.brake > 0.1 ? 0 : (best.load ?? 0.7),
+      d: Math.hypot(best.s - p.s, best.lat - p.lat),
+      pan: (best.lat - p.lat) / 5,
+      closing: (best.s > p.s ? 1 : -1) * (p.v - best.v),
+    }
+  );
 }
 let last = 0,
   slowN = 0;
@@ -4511,8 +4537,12 @@ let revT = -1;
 function blip() {
   if (G.state !== 'menu' || !G.me.spec.eng) return;
   snd.start();
-  snd.engine(G.me.spec.eng.ev ? 0 : G.me.spec.eng.cyl);
-  revT = 0;
+  const p = G.me;
+  revT = -1;
+  // the revs wait for the sound of this car to be ready
+  snd.engine(p.spec, () => {
+    if (G.state === 'menu' && G.me === p) revT = 0;
+  });
 }
 /** A parked car with an engine breathes: thin smoke from each tailpipe, more of it while it revs. */
 let puffT = 0;
