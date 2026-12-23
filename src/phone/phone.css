@@ -284,7 +284,7 @@ body:not(.manual) #tp :is(.up, .down),
   padding: 14px;
 }
 .phone #tcard {
-  height: 126px;
+  height: 104px;
 }
 .phone #tcard b {
   font-size: 28px;
@@ -1107,4 +1107,55 @@ body:not(.manual) #tp :is(.up, .down),
   background: rgba(8, 5, 6, 0.7);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
+}
+/* the rivals of a race, and the standings of a cup */
+.phone #rtype #fieldb {
+  height: 44px;
+  padding-left: 8px;
+  font-size: 15px;
+}
+.phone :is(#fieldb, .frow) b {
+  width: 44px;
+  font-size: 15px;
+}
+.phone #fieldb {
+  gap: 4px;
+}
+.phone .frow {
+  height: 34px;
+  margin: 0;
+}
+.phone #fsheet {
+  top: 14px;
+  bottom: 14px;
+  width: 760px;
+  padding: 16px 28px;
+  transform: translateX(-50%);
+}
+.phone #fsheet header {
+  margin-bottom: 6px;
+}
+.phone #field li {
+  padding: 5px 12px;
+}
+.phone #fsheet footer {
+  margin-top: 10px;
+}
+.phone #tcard b {
+  bottom: 12px;
+}
+.phone #tcard span {
+  display: none;
+}
+#fullb {
+  height: 54px;
+  padding: 0 28px;
+  border-radius: 8px;
+  background: #e5231a;
+  font-size: 19px;
+  font-weight: 700;
+  color: #fff;
+}
+#fullb[hidden] {
+  display: none;
 }

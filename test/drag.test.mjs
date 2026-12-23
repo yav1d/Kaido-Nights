@@ -9,8 +9,9 @@ import { RaceManager, Driver, PHASE, cleanRun } from '../src/drag/race.js';
 import { newCar, specsOf, PART_KEYS, bestPi, classUp, partsFor, partOf, SLEEPERS, RATING } from '../src/drag/cardata.js';
 import { balance, listPrice, partPrices, partsCost, VALUE } from '../src/drag/prices.js';
 import { BAND } from '../src/drag/band.js';
-import { held, makeGrid, roadSpec } from '../src/drag/road.js';
-import { betsFor, missPay, passPay, potPrizes, regularPrizes } from '../src/drag/purse.js';
+import { held, makeGrid, roadChance, roadSpec } from '../src/drag/road.js';
+import { CUPS, POINTS, cupPlace, cupPrizes, newCup, scoreCup, standings, unlocked } from '../src/drag/cup.js';
+import { betsFor, missPay, passPay, potOf, potPrizes, regularPrizes } from '../src/drag/purse.js';
 import { chance, levelFor, playerTimes, rivalTimes } from '../src/drag/odds.js';
 import { CLASSES, classOf } from '../src/garage/filter.js';
 import {
@@ -725,6 +726,8 @@ test('regular races pay every place, betting races only the first three, out of 
     const b = potPrizes(stake);
     assert.ok(b[0] > b[1] && b[1] > b[2] && b[2] > stake && b[3] + b[4] + b[5] === 0);
     assert.ok(Math.abs(b.reduce((a, v) => a + v, 0) - 6 * stake) <= 2);
+    // with five racers $2,000 each makes a pot of $10,000
+    assert.ok(potOf(2000, 5) === 10000 && potPrizes(2000, 5).join() === '5000,3000,2000,0,0');
   }
   assert.deepEqual(betsFor(1500, 0), []);
   assert.ok(betsFor(1500, 5000).every(([, v]) => v > 0 && v <= 5000));
@@ -741,4 +744,36 @@ test('cruise pays more for a chain, up to a limit, and little for just passing',
   assert.ok(missPay(1500, 3, 40) > missPay(1500, 0, 40));
   assert.equal(missPay(1500, 8, 40), missPay(1500, 30, 40));
   assert.ok(passPay(1500) < missPay(1500, 0, 40) && missPay(1500, 0, 200) < purseOf(1500) * 0.02);
+});
+test('every grid has easy and hard drivers, and a better one is harder to beat', () => {
+  const r = rng(9),
+    n = { easy: 0, even: 0, hard: 0 };
+  for (let i = 0; i < 40; i++) {
+    const g = makeGrid(1500, pool, 'kazan', 5, r),
+      by = [...g].sort((a, b) => a.skill - b.skill);
+    assert.equal(new Set(g.map((q) => q.name)).size, 5);
+    assert.ok(roadChance(1500, by[0]) > roadChance(1500, by[4]) + 0.2);
+    for (const q of g) n[levelFor(roadChance(1500, q))[1]]++;
+  }
+  assert.ok(Math.min(n.easy, n.even, n.hard) >= 20, JSON.stringify(n));
+});
+test('a cup counts points over its races, pays the first three and opens the next one', () => {
+  const g = DragGarage.fresh(['kazan']),
+    cup = newCup('street', g.car, 1173, pool, rng(2)),
+    prizes = cupPrizes('street', 1173);
+  assert.ok(prizes[0] > prizes[1] && prizes[1] > prizes[2] && prizes.length === 3);
+  let out = scoreCup(cup, [-1, 0, 1, 2, 3, 4]);
+  assert.ok(out.gained === POINTS[0] && out.place === 1 && !out.over && out.prize === 0);
+  // walking out of a race earns nothing, and the rivals still get theirs
+  cup.racing = true;
+  out = scoreCup(cup, [0, 1, 2, 3, 4]);
+  assert.ok(out.gained === 0 && out.place === 3 && !cup.racing && cup.rivals[0].pts === 17);
+  // the save keeps a cup under way
+  g.cup = cup;
+  const back = new DragGarage(JSON.parse(JSON.stringify(g)));
+  assert.deepEqual(standings(back.cup), standings(cup));
+  out = scoreCup(back.cup, [1, -1, 0, 2, 3, 4]);
+  assert.ok(out.over && out.place === cupPlace(back.cup) && out.prize === prizes[out.place - 1]);
+  assert.ok(unlocked('street') && !unlocked('hill') && !unlocked('hill', { street: 4 }) && unlocked('hill', { street: 3 }));
+  assert.ok(!unlocked('kaido', { street: 1 }) && CUPS.every((c) => new Set(c.tracks).size === c.tracks.length));
 });

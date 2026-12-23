@@ -29,8 +29,10 @@ import { Post } from './engine/post.js';
 import { Sound } from './engine/audio.js';
 import { createDrag } from './drag/mode.js';
 import { newCar, partOf, partsFor, specsOf } from './drag/cardata.js';
-import { makeGrid, roadSpec } from './drag/road.js';
-import { ROAD, betsFor, missPay, passPay, potPrizes, regularPrizes } from './drag/purse.js';
+import { PACE, makeGrid, roadChance, roadSpec } from './drag/road.js';
+import { CUPS, cupOf, cupPlace, cupPrizes, newCup, scoreCup, standings, unlocked } from './drag/cup.js';
+import { levelFor } from './drag/odds.js';
+import { ROAD, betsFor, missPay, passPay, potOf, potPrizes, regularPrizes } from './drag/purse.js';
 import { xpFor } from './drag/lobby.js';
 import { driveOf } from './drag/traction.js';
 import { CarLoader } from './garage/loader.js';
@@ -63,7 +65,8 @@ const set = Object.assign(
     vol: 0.7,
     traffic: 'normal',
     sling: 'space',
-    rtype: 'regular', // or 'bet'
+    rtype: 'regular', // or 'bet' or 'cup'
+    rcup: 'street', // the cup to enter next
     rbet: 1, // which of the three stakes
     best: {},
     hud: true,
@@ -1640,6 +1643,8 @@ function toMenu() {
   D.leave();
   G.state = 'menu';
   menuCar();
+  cupLeft();
+  cupTrack();
   garage(null);
   clearCars();
   loadTrack(set.track);
@@ -1665,7 +1670,7 @@ const money = (n) => '$' + Math.round(n).toLocaleString('en-US'),
   };
 /** The stake for the next race: 0 for a regular one, or when the player cannot cover any. */
 const stakeNow = () => (set.mode === 'race' && set.rtype === 'bet' && betsFor(myPi(), D.own().cash)[set.rbet]?.[1]) || 0;
-const prizesFor = (stake) => (stake ? potPrizes(stake) : regularPrizes(myPi(), THEMES[set.track].km));
+const prizesFor = (stake, racers) => (stake ? potPrizes(stake, racers) : regularPrizes(myPi(), THEMES[set.track].km));
 function cruisePay(n) {
   if (set.mode !== 'cruise') return 0;
   D.own().earn(n);
@@ -1674,11 +1679,70 @@ function cruisePay(n) {
   $('mode').textContent = `Cruise, ${money(G.earned)} earned`;
   return n;
 }
-// a fresh grid: five rivals as quick as the player's car in a race, none in a cruise
-const rivals = () => (set.mode === 'race' ? makeGrid(ratingOf(specOf(set.car)), CARS, set.car) : []);
+/* ---- championships: the rules are in cup.js ---- */
+const cupOn = () => set.mode === 'race' && set.rtype === 'cup';
+/** The cup being raced, or null. One whose car has been sold or lost is over. */
+function cupNow() {
+  const g = D.own();
+  if (g.cup && !g.cars.some((c) => c.uid === g.cup.uid)) g.cup = null;
+  return g.cup;
+}
+/** A race in the cup that was walked out of counts, and earns nothing. */
+function cupLeft() {
+  const cup = cupNow();
+  if (!cup?.racing) return;
+  const byDriver = cup.rivals.map((_, n) => n).sort((a, b) => cup.rivals[b].car.skill - cup.rivals[a].car.skill),
+    out = cupScore(byDriver);
+  G.cupSays = out.over
+    ? `${cupOf(cup.id).name} over. You came ${ord(out.place)}${out.prize ? ' and won ' + money(out.prize) : ''}.`
+    : 'You left the race: no points.';
+}
+function cupScore(order) {
+  const g = D.own(),
+    cup = g.cup,
+    out = scoreCup(cup, order);
+  if (out.over) {
+    g.cups[cup.id] = Math.min(out.place, g.cups[cup.id] || 9);
+    g.cup = null;
+    Object.assign(out, g.earn(out.prize));
+  }
+  D.save();
+  return out;
+}
+/** In a cup the road is given. True when that is another one than was chosen. */
+function cupTrack() {
+  const cup = cupOn() && cupNow(),
+    t = cup ? cupOf(cup.id).tracks[cup.race] : set.track;
+  if (t === set.track) return false;
+  set.track = t;
+  save();
+  return true;
+}
+/** Five rivals as quick as the player's car in a race, none in a cruise. They are known beforehand, and change after every
+    race or when the car does; a cup keeps its own.                                                                      */
+function rivals() {
+  if (set.mode !== 'race') return [];
+  const cup = cupOn() && cupNow();
+  if (cup) return cup.rivals.map((q) => q.car);
+  const k = [chosen(), myPi()].join();
+  if (G.field?.k !== k) G.field = { k, list: makeGrid(myPi(), CARS, set.car) };
+  return G.field.list;
+}
 const go = () => {
   loader.cancel();
   if (set.mode === 'drag') return D.openLobby();
+  G.cupSays = '';
+  if (cupOn()) {
+    cupLeft();
+    const g = D.own();
+    if (cupNow() && g.cup.uid !== chosen()) return pick(g.cup.uid);
+    if (!g.cup) {
+      if (!unlocked(set.rcup, g.cups)) return;
+      g.cup = newCup(set.rcup, g.car, myPi(), CARS);
+      D.save();
+    }
+    cupTrack();
+  }
   const list = rivals();
   busy(() => start(list), [set.car, ...list.map((q) => q.model)]);
 };
@@ -1709,16 +1773,24 @@ function start(pick = rivals()) {
       a.spec = roadSpec(car, a.spec);
       a.mass = a.spec.mass;
       a.style = corner(a.spec);
-      a.skill = [1.0, 0.975, 0.95, 0.925, 0.9][i];
+      a.skill = car.skill + (PACE[set.track] || 0);
+      a.base = car.skill;
+      a.who = car.name;
+      a.n = i;
       a.think = Math.random() * 0.3;
       a.react = 0.15 + Math.random() * 0.45;
       G.cars.push(a);
     });
   }
   for (const a of G.cars) a.prog = 0;
+  G.cup = race && cupOn() ? cupNow() : null;
+  if (G.cup) {
+    G.cup.racing = true;
+    D.save();
+  } else G.field = null; // others next time
   // the stake is on the table from here: leaving or restarting does not bring it back
   G.stake = race ? stakeNow() : 0;
-  G.prizes = race ? prizesFor(G.stake) : [];
+  G.prizes = race ? prizesFor(G.stake, G.cars.length) : [];
   G.earned = 0;
   G.homePi = homePi();
   if (G.stake) {
@@ -1932,12 +2004,14 @@ function openLane(a) {
 function ai(a, dt) {
   const p = G.me;
   a.think -= dt;
-  const look = 30 + a.v * 2.6;
+  const look = 30 + a.v * 2.6,
+    // on a two-lane road a good driver who has dropped out of sight behind the player gets past everyone else
+    slips = theme.two && a.skill > 0.98 && p.s - a.s > 45;
   const gapIn = (l) => {
     let g = look,
       lead = null;
     for (const o of G.all)
-      if (o !== a && o.dir !== -1 && (o.lane === l || Math.abs(o.lat - laneX(l)) < a.hw + o.hw) && o.s > a.s - 1) {
+      if (o !== a && o.dir !== -1 && !(slips && o !== p) && (o.lane === l || Math.abs(o.lat - laneX(l)) < a.hw + o.hw) && o.s > a.s - 1) {
         const d = o.s - a.s - o.hl - a.hl + Math.max(0, o.v - a.v + 4) * 2.2;
         if (d < g) {
           g = d;
@@ -1958,7 +2032,10 @@ function ai(a, dt) {
     } else if (a.think <= 0 && Math.abs(a.lat - laneX(0)) < 0.5) {
       a.think = 0.25 + Math.random() * 0.3;
       const [g, o] = gapIn(0);
-      if (o && g < 26 && o.v < a.v + 3 && !busy(1, 14, 26) && clear(5)) a.lane = 1;
+      // the better the driver, the smaller the gap they dare to use
+      const dare = clamp((a.skill - 0.8) / 0.4);
+      if (o && g < 26 + 14 * dare && o.v < a.v + 3 + 6 * dare && !busy(1, lerp(14, 6, dare), lerp(26, 14, dare)) && clear(lerp(5, 2.6, dare)))
+        a.lane = 1;
     }
     for (const o of traffic)
       if (o.dir < 0 && !(o.gh > 0) && Math.abs(o.s - a.s) < o.hl + a.hl && Math.abs(o.lat - a.lat) < o.hw + a.hw - 0.1) {
@@ -2011,7 +2088,7 @@ function ai(a, dt) {
   let lead = null,
     g = 1e9;
   for (const o of G.all)
-    if (o !== a && o.dir !== -1 && Math.abs(o.lat - a.lat) < a.hw + o.hw - 0.15 && o.s > a.s) {
+    if (o !== a && o.dir !== -1 && !(slips && o !== p) && Math.abs(o.lat - a.lat) < a.hw + o.hw - 0.15 && o.s > a.s) {
       const d = o.s - a.s - o.hl - a.hl;
       if (d < g) {
         g = d;
@@ -2022,7 +2099,9 @@ function ai(a, dt) {
   let th = 1,
     br = 0;
   const gapP = p.s - a.s,
-    rb = gapP > 0 ? 0.36 * smooth(5, 150, gapP) : -0.24 * smooth(25, 240, -gapP);
+    // rivals behind the player hurry and rivals ahead ease off; a good driver catches up better and gives away less
+    good = clamp((a.skill - 0.8) / 0.28),
+    rb = gapP > 0 ? lerp(0.1, 0.5, good) * smooth(5, 150, gapP) : -lerp(0.4, 0.06, good) * smooth(25, 240, -gapP);
   a.rb = rb;
   const k = Math.abs(track.at(a.s + 40, {}).k),
     vmax = Math.min(
@@ -3727,9 +3806,10 @@ function renderMenu() {
     tk = strip ? 'strip' : set.track,
     on = THEMES[tk];
   $('menu').style.setProperty('--ac', PREV[tk][1]);
-  $('go').textContent = strip ? 'Open lobby' : 'Start';
+  const cup = cupOn() ? cupNow() : null;
+  $('go').textContent = strip ? 'Open lobby' : cup ? (cup.uid === chosen() ? `Race ${cup.race + 1}` : 'Switch car') : cupOn() ? 'Enter' : 'Start';
   const card = $('tcard');
-  card.disabled = strip;
+  card.disabled = strip || cupOn();
   card.children[0].src = SHOTS[tk] || '';
   card.children[1].textContent = on.name;
   card.children[2].textContent = on.desc;
@@ -3745,12 +3825,55 @@ function renderMenu() {
   const bt = set.best[set.track];
   $('best').textContent =
     set.mode === 'race'
-      ? prizeLine(bt)
+      ? cupOn()
+        ? cupLine()
+        : prizeLine(bt)
       : set.mode === 'drag'
         ? 'Race for cash, XP or pink slips.'
         : 'Cash for cutting traffic. Chain it for more.';
 }
-/** Race only: regular or betting, and how much to bet. */
+/** What the menu says about the cup. */
+function cupLine() {
+  const cup = cupNow(),
+    says = G.cupSays ? G.cupSays + ' ' : '';
+  if (!cup) {
+    const c = cupOf(set.rcup),
+      p = cupPrizes(c.id, myPi()),
+      best = D.own().cups[c.id];
+    return `${says}${c.name}: ${c.tracks.length} races. 1st wins ${money(p[0])}.${best ? ' Best ' + ord(best) + '.' : ''}`;
+  }
+  if (cup.uid !== chosen()) return `Your ${cupOf(cup.id).name} is run in the ${specOf(D.own().cars.find((c) => c.uid === cup.uid).model).name}.`;
+  return `${says}Race ${cup.race + 1} of ${cupOf(cup.id).tracks.length}. You are ${ord(cupPlace(cup))} with ${cup.me.pts} points.`;
+}
+/** The rivals to come, each rating in the color of how hard they are to beat, the hardest first. */
+const byThreat = (list) => list.map((car, n) => ({ car, n, p: roadChance(myPi(), car, set.track) })).sort((a, b) => a.p - b.p);
+const fieldRow = () =>
+  byThreat(rivals())
+    .map(({ car, p }) => `<b class="${levelFor(p)[1]}">${car.pi}</b>`)
+    .join('');
+/** The panel behind that row: who they are, and in a cup the standings. */
+function renderField() {
+  const cup = cupOn() ? cupNow() : null,
+    list = rivals(),
+    threat = byThreat(list),
+    you = D.own().car,
+    line = (car, p, pts, me) =>
+      `<li class="${me ? 'me' : ''}"><span><b>${me ? 'You' : esc(car.name)}</b>${esc(specOf(car.model).name)}</span>` +
+      (cup ? `<i>${pts} points</i>` : '') +
+      `<strong class="${me ? '' : levelFor(p)[1]}">${me ? myPi() : car.pi}<small>${me ? '&nbsp;' : levelFor(p)[2]}</small></strong></li>`;
+  $('fname').textContent = cup ? cupOf(cup.id).name : 'Your rivals';
+  $('field').innerHTML = cup
+    ? standings(cup)
+        .map((q) => (q.n < 0 ? line(you, 0, q.pts, true) : line(list[q.n], threat.find((t) => t.n === q.n).p, q.pts)))
+        .join('')
+    : threat.map((q) => line(q.car, q.p)).join('');
+  $('ftip').textContent = cup
+    ? `1st wins ${cupPrizes(cup.id, cup.pi).map(money).join(', 2nd ').replace(/, 2nd ([^,]*)$/, ' and 3rd $1')}.`
+    : 'Green is easy to beat, amber is even, red is hard. After every race you meet five others.';
+  $('fquit').hidden = !cup;
+  $('fquit').textContent = 'Leave cup';
+}
+/** Race only: regular, betting or a cup, how much to bet or which cup, and who will be there. */
 function roadMenu() {
   const el = $('rtype');
   el.hidden = set.mode !== 'race';
@@ -3759,16 +3882,19 @@ function roadMenu() {
     stake = stakeNow(),
     on = (q) => (q ? 'on' : '');
   el.innerHTML =
-    `<div><button data-rt="regular" class="${on(!stake)}">Regular</button><button data-rt="bet" class="${on(stake)}" ${bets.length ? '' : 'disabled'}>Betting</button></div>` +
+    `<div><button data-rt="regular" class="${on(!stake && !cupOn())}">Regular</button><button data-rt="bet" class="${on(stake)}" ${bets.length ? '' : 'disabled'}>Betting</button><button data-rt="cup" class="${on(cupOn())}">Cup</button></div>` +
     (stake
       ? `<div>${bets.map(([n, v], i) => `<button data-rb="${i}" class="${on(i === set.rbet)}">${n}<small>${money(v)}</small></button>`).join('')}</div>`
-      : '');
+      : '') +
+    (cupOn() && !cupNow()
+      ? `<div>${CUPS.map((c) => `<button data-rc="${c.id}" class="${on(c.id === set.rcup)}" ${unlocked(c.id, D.own().cups) ? '' : `disabled title="Finish the cup before it in the top 3"`}>${c.short}<small>${unlocked(c.id, D.own().cups) ? c.tracks.length + ' races' : 'Locked'}</small></button>`).join('')}</div>`
+      : `<button id="fieldb" aria-label="${cupOn() ? 'Standings' : 'Your rivals'}"><i>${cupOn() ? 'Table' : 'Rivals'}</i>${fieldRow()}</button>`);
 }
 function prizeLine(best) {
   const stake = stakeNow(),
     p = prizesFor(stake);
   return stake
-    ? `Win ${money(p[0] - stake)}, ${money(p[1] - stake)} or ${money(p[2] - stake)}. 4th and below lose.`
+    ? `Pot ${money(potOf(stake))}: 1st ${money(p[0])}, 2nd ${money(p[1])}, 3rd ${money(p[2])}`
     : `1st pays ${money(p[0])}, last ${money(p[5])}.${best ? ' Best ' + fmt(best) : ''}`;
 }
 /** The card about the car on show, the class filter beside its name, and the player's money. */
@@ -3798,7 +3924,7 @@ function renderCar(c) {
 }
 /** Open one of the panels over the menu, or close whichever is open. */
 function sheet(id) {
-  for (const i of ['tsheet', 'setd']) $(i).hidden = i !== id;
+  for (const i of ['tsheet', 'setd', 'fsheet']) $(i).hidden = i !== id;
   $('veil').hidden = !id;
   $('setb').setAttribute('aria-expanded', id === 'setd');
 }
@@ -4127,8 +4253,19 @@ function redress() {
   save();
   renderMenu();
 }
+/* Full screen from a button, on phones whose browser allows it: Android does, an iPhone only from its home screen. */
+const FULL = PHONE && !!document.fullscreenEnabled;
+async function phoneFull() {
+  try {
+    if (document.fullscreenElement) return await document.exitFullscreen();
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation?.lock?.('landscape');
+  } catch {} // refused, or this phone cannot hold the picture sideways: the game goes on as it was
+}
+document.addEventListener('fullscreenchange', () => opts());
 function opts() {
   const o = [
+    ...(FULL ? [['full', 'Full screen', document.fullscreenElement ? 'On' : 'Off']] : []),
     ['cam', 'Camera', CAMS[set.cam]],
     ['manual', 'Gearbox', set.manual ? 'Manual' : 'Automatic'],
     ...(PHONE ? [['gas', 'Gas', set.gas === 'auto' ? 'Automatic' : 'Pedal']] : []),
@@ -4146,12 +4283,13 @@ function opts() {
         // volume of traffic is set before a drive, so the pause menu leaves it out
         .filter((q) => q[0] !== 'traffic' || e.closest('#setd'))
         // drag races are always manual, with a camera of their own
-        .filter((q) => G.prev !== 'drag' || G.state !== 'pause' || ['mph', 'quality', 'vol'].includes(q[0]))
+        .filter((q) => G.prev !== 'drag' || G.state !== 'pause' || ['mph', 'quality', 'vol', 'full'].includes(q[0]))
         .map((q) => `<button data-o="${q[0]}"><span>${q[1]}</span><b>${q[2]}</b></button>`)
         .join('')),
   );
 }
 function opt(k) {
+  if (k === 'full') return phoneFull();
   if (k === 'cam') set.cam = (set.cam + 1) % 4;
   if (k === 'manual') set.manual = !set.manual;
   if (k === 'sling') set.sling = set.sling === 'auto' ? 'space' : 'auto';
@@ -4660,26 +4798,35 @@ function results() {
   const rest = G.cars.filter((a) => !a.fin).sort((a, b) => b.s - a.s),
     all = [...(G.done || []), ...rest],
     pl = all.indexOf(p) + 1;
+  let cup = null;
   if (race) {
-    const won = pl === 1;
-    pay = D.own().earn(G.prizes[pl - 1] || 0, Math.round(xpFor(true, { finished: true, perfect: 0, top: myPi() }) * ROAD.xp[pl - 1]));
+    if (G.cup) cup = cupScore(all.map((a) => (a === p ? -1 : a.n)));
+    pay = D.own().earn(cup ? 0 : G.prizes[pl - 1] || 0, Math.round(xpFor(true, { finished: true, perfect: 0, top: myPi() }) * ROAD.xp[pl - 1]));
     D.save();
-    // money on the table is only a gain once the stake is back
-    pay.net = pay.cash - G.stake;
+    // a cup's prize may have brought a level of its own
+    if (cup?.bonus) pay.bonus += cup.bonus;
   }
-  $('rt').textContent = race ? (pl === 1 ? 'You won' : 'You finished ' + ord(pl)) : 'Cruise over';
+  $('rt').textContent = cup?.over ? `${cupOf(G.cup.id).name}: ${ord(cup.place)}` : race ? (pl === 1 ? 'You won' : 'You finished ' + ord(pl)) : 'Cruise over';
   $('rl').innerHTML = race
     ? all
         .map(
           (a, i) =>
-            `<li class="${a === p ? 'me' : ''}"><b>${i + 1}</b><span>${esc(a.spec.name)}${a === p ? ' (you)' : ''}</span><i>${a.fin ? fmt(a.fin) : '+' + Math.round(world.finish - a.s) + ' m'}</i></li>`,
+            `<li class="${a === p ? 'me' : ''}"><b>${i + 1}</b><span>${a === p ? 'You' : esc(a.who)}, ${esc(a.spec.name)}</span><i>${a.fin ? fmt(a.fin) : '+' + Math.round(world.finish - a.s) + ' m'}${cup ? ` <em>${(a === p ? G.cup.me : G.cup.rivals[a.n]).pts} pts</em>` : ''}</i></li>`,
         )
         .join('')
     : '';
   $('rs').innerHTML = [
     ...(race
       ? [
-          [G.stake ? (pay.net > 0 ? 'Bet won' : 'Bet lost') : 'Prize', (pay.net < 0 ? '−' : '+') + money(Math.abs(pay.net))],
+          cup
+            ? cup.over
+              ? ['Cup prize', '+' + money(cup.prize)]
+              : [`Points, ${ord(cup.place)} in the cup`, '+' + cup.gained]
+            : G.stake
+              ? pay.cash
+                ? [`From the ${money(potOf(G.stake, G.cars.length))} pot`, '+' + money(pay.cash)]
+                : ['Bet lost', '−' + money(G.stake)]
+              : ['Prize', '+' + money(pay.cash)],
           [pay.bonus ? `XP, and ${money(pay.bonus)} for level ${pay.level}` : 'XP', '+' + pay.xp],
         ]
       : [['Earned', '+' + money(G.earned)]]),
@@ -4691,19 +4838,24 @@ function results() {
   ]
     .map((r) => `<li><span>${r[0]}</span><b>${r[1]}</b></li>`)
     .join('');
-  $('again').textContent = stakeNow() ? `Go again for ${money(stakeNow())}` : 'Go again';
+  $('again').hidden = !!cup?.over;
+  $('rg').hidden = !race || !!cup;
+  if (race && !cup) $('rg').innerHTML = `<i>Next rivals</i>${fieldRow()}`;
+  $('again').textContent = cup ? `Race ${G.cup.race + 1} of ${cupOf(G.cup.id).tracks.length}` : stakeNow() ? `Go again for ${money(stakeNow())}` : 'Go again';
   setUI('results');
   quiet();
 }
 function pause(on) {
   if (on && (G.state === 'race' || G.state === 'count' || G.state === 'drag')) {
     G.prev = G.state;
-    $('restart').hidden = G.state === 'drag';
-    $('plose').hidden = G.state !== 'drag' && !G.stake;
+    $('restart').hidden = G.state === 'drag' || !!G.cup;
+    $('plose').hidden = G.state !== 'drag' && !G.stake && !G.cup;
     $('plose').textContent =
       G.state === 'drag'
         ? 'Leaving now counts as a loss, and you lose the stake.'
-        : `Leaving or restarting loses your ${money(G.stake || 0)} stake.`;
+        : G.cup
+          ? 'Leaving now gives you no points for this race.'
+          : `Leaving or restarting loses your ${money(G.stake || 0)} stake.`;
     G.state = 'pause';
     opts();
     setUI('pause');
@@ -5035,13 +5187,31 @@ document.addEventListener('click', async (e) => {
     G.cls = '';
     const id = menuCar();
     save();
-    renderMenu();
-    bring(id);
-  } else if (d.rt || d.rb) {
+    if (cupTrack()) busy(toMenu);
+    else {
+      renderMenu();
+      bring(id);
+    }
+  } else if (d.rt || d.rb || d.rc) {
     if (d.rt) set.rtype = d.rt;
+    else if (d.rc) set.rcup = d.rc;
     else set.rbet = +d.rb;
+    G.cupSays = '';
     save();
-    renderMenu();
+    if (cupTrack()) busy(toMenu);
+    else renderMenu();
+  } else if (b.id === 'fieldb') {
+    renderField();
+    sheet('fsheet');
+  } else if (b.id === 'fquit') {
+    // asks once more on the button itself
+    if (b.textContent === 'Leave cup') b.textContent = 'Leave and lose your points?';
+    else {
+      D.own().cup = null;
+      D.save();
+      sheet(null);
+      renderMenu();
+    }
   } else if (d.shop) D.openLobby(d.shop);
   else if (d.g) garage(d.g);
   else if (d.f !== undefined) {
@@ -5055,6 +5225,7 @@ document.addEventListener('click', async (e) => {
     redress();
   } else if (b.dataset.turn) turn(+b.dataset.turn);
   else if (b.id === 'tall') openGrid();
+  else if (b.id === 'fullb') phoneFull();
   else if (b.id === 'tcard') sheet('tsheet');
   else if (b.id === 'setb') sheet('setd');
   else if (b.classList.contains('shut')) sheet(null);
@@ -5127,6 +5298,9 @@ for (const t of ['dragover', 'drop'])
 
 /* ================= phone ================= */
 if (PHONE) {
+  $('fullb').hidden = !FULL;
+  if (/Android/.test(navigator.userAgent)) $('uptip').textContent = 'If the picture does not turn, switch on Auto rotate in Quick settings.';
+  if (FULL) $('upios').hidden = true;
   const as = (code) => ({ code, target: document.body, timeStamp: performance.now(), preventDefault() {} });
   pad = createPad(
     $('stage'),

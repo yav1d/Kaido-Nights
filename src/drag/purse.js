@@ -3,7 +3,7 @@ import { bracketOf, purseOf, stakes } from './lobby.js';
    part costs about the same effort however the money is made.                                                      */
 export const ROAD = {
   regular: [1, 0.6, 0.45, 0.3, 0.2, 0.15], // by place, on a road of the usual length; costs nothing to enter
-  pot: [3, 1.75, 1.25], // betting: six equal stakes, shared by the first three. The rest leave with nothing
+  pot: [0.5, 0.3, 0.2], // betting: every racer puts in the same, and the first three share it. The rest leave with nothing
   km: 7,
   xp: [1, 0.7, 0.55, 0.4, 0.4, 0.4], // of what a won drag race gives
   miss: 0.005, // cruise: one near miss...
@@ -14,8 +14,11 @@ export const ROAD = {
 const round = (n, k) => Math.round(n / k) * k;
 /** What each place of a regular race pays. */
 export const regularPrizes = (pi, km) => ROAD.regular.map((s) => Math.max(20, round((purseOf(pi) * s * km) / ROAD.km, 10)));
-/** What each place of a betting race is handed, the player's own stake included. */
-export const potPrizes = (stake) => [0, 1, 2, 3, 4, 5].map((i) => Math.round(stake * (ROAD.pot[i] || 0)));
+/** The pot of a betting race: the stake of every racer, the player's included. */
+export const potOf = (stake, racers = 6) => stake * racers;
+/** What each place is handed from it. */
+export const potPrizes = (stake, racers = 6) =>
+  Array.from({ length: racers }, (_, i) => Math.round(potOf(stake, racers) * (ROAD.pot[i] || 0)));
 /** The three stakes on offer, as [name, amount]; none when the player cannot cover the smallest. */
 export function betsFor(pi, cash) {
   const { min, usual, max } = stakes(bracketOf(pi), cash);

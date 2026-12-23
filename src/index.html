@@ -536,6 +536,113 @@
         font-size: 14px;
         font-weight: 500;
       }
+      /* the rivals to come, in the color of how hard they are to beat */
+      #rtype #fieldb,
+      .frow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        height: 38px;
+        margin-bottom: 8px;
+        padding: 0 4px 0 12px;
+        border-radius: 5px;
+        background: rgba(0, 0, 0, 0.42);
+        font-size: 16px;
+      }
+      :is(#fieldb, .frow) i {
+        flex: 1;
+        text-align: left;
+        font-style: normal;
+        font-weight: 500;
+        color: #d9d2cc;
+        white-space: nowrap;
+      }
+      :is(#fieldb, .frow) b {
+        width: 52px;
+        border-radius: 4px;
+        text-align: center;
+        font-size: 16px;
+        font-weight: 700;
+        line-height: 28px;
+        color: #0f1210;
+        background: var(--lv);
+      }
+      .easy {
+        --lv: #5fe08a;
+      }
+      .even {
+        --lv: #ffc04a;
+      }
+      .hard {
+        --lv: #ff7a6b;
+      }
+      #fsheet {
+        left: 50%;
+        top: 50%;
+        width: 760px;
+        padding: 36px 40px;
+        transform: translate(-50%, -50%);
+      }
+      #field li {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        padding: 9px 14px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      }
+      #field .me {
+        background: rgba(255, 255, 255, 0.12);
+      }
+      #field span {
+        flex: 1;
+        font-size: 17px;
+        color: #d9d2cc;
+      }
+      #field span b {
+        display: block;
+        font-size: 22px;
+        color: #fff;
+      }
+      #field i {
+        font-size: 20px;
+        font-style: normal;
+        font-variant-numeric: tabular-nums;
+      }
+      #field strong {
+        width: 70px;
+        text-align: right;
+        font-size: 24px;
+        line-height: 1.1;
+        color: var(--lv, #fff);
+      }
+      #field small {
+        display: block;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      #fsheet footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 20px;
+        margin-top: 18px;
+        font-size: 17px;
+        color: #d9d2cc;
+      }
+      #fquit {
+        flex: none;
+        height: 48px;
+        padding: 0 18px;
+        font-size: 17px;
+      }
+      #rl em {
+        display: inline-block;
+        min-width: 80px;
+        text-align: right;
+        font-style: normal;
+        font-weight: 700;
+      }
       .fitted {
         margin-bottom: 22px;
         font-size: 19px;
@@ -2925,6 +3032,17 @@
           </header>
           <div id="tracks"></div>
         </div>
+        <div id="fsheet" class="glass sheet" role="dialog" aria-labelledby="fname" hidden>
+          <header>
+            <h2 id="fname"></h2>
+            <button class="ghost shut">Close<kbd>Esc</kbd></button>
+          </header>
+          <ol id="field"></ol>
+          <footer>
+            <p id="ftip"></p>
+            <button class="ghost" id="fquit"></button>
+          </footer>
+        </div>
         <div id="setd" class="glass sheet" role="dialog" aria-label="Settings" hidden>
           <header>
             <h2>Settings</h2>
@@ -3015,6 +3133,7 @@
           <h2 id="rt"></h2>
           <ol id="rl"></ol>
           <ul id="rs"></ul>
+          <div id="rg" class="frow" hidden></div>
           <div class="row"><button class="cta" id="again">Go again</button><button class="ghost garage">Main menu</button></div>
         </div>
       </section>

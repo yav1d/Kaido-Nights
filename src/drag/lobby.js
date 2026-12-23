@@ -65,7 +65,7 @@ export function stakes(top, cash) {
 export const agreed = (bet, rival) => Math.min(bet, rival.brings);
 /** Which car the dealer has on offer. It changes with every race that counts. */
 export const offerOf = (models, races) => models[(Math.imul(races + 7, 2654435761) >>> 8) % models.length].id;
-const NAMES =
+export const NAMES =
   'Rook,Mina,Dash,Oriel,Tomo,Vex,Junie,Kade,Sable,Ines,Brick,Noor,Halo,Pike,Suki,Ravi,Lark,Otto,Zed,Wren,Cass,Moss,Ivo,Quill'.split(
     ',',
   );
@@ -143,7 +143,7 @@ export function makeLobby(top, models, n = 4, rnd = Math.random) {
 /** The player's cars and money. Race mode drives the same cars; only cruise is open to every car in the game. */
 export class DragGarage {
   constructor(data) {
-    Object.assign(this, { cash: 5000, cars: [], active: '', xp: 0, wins: 0, losses: 0, best: {}, pending: null }, data);
+    Object.assign(this, { cash: 5000, cars: [], active: '', xp: 0, wins: 0, losses: 0, best: {}, pending: null, cup: null, cups: {} }, data);
     // cars saved before a part existed come without it
     for (const c of [...this.cars, this.pending?.rivalCar]) if (c) c.parts = { ...newCar(c.model).parts, ...c.parts };
   }
@@ -268,7 +268,7 @@ export class DragGarage {
     return out;
   }
   toJSON() {
-    const { cash, xp, cars, active, wins, losses, best, pending } = this;
-    return { cash, xp, cars, active, wins, losses, best, pending };
+    const { cash, xp, cars, active, wins, losses, best, pending, cup, cups } = this;
+    return { cash, xp, cars, active, wins, losses, best, pending, cup, cups };
   }
 }

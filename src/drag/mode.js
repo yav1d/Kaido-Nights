@@ -305,7 +305,7 @@ export function createDrag(X) {
         .join('')}<button data-da="refresh">New rivals</button></div>` +
       `<div class="lbet"><div class="seg">${seg('cash', 'Cash bet', !w.can)}${seg('free', 'Free race')}${seg('pinks', 'Pink slips', few)}</div>` +
       (kind === 'pinks'
-        ? `<p class="lsub">Winner keeps both cars. Lose and your ${model(c.model).name} is gone, parts and all.</p>`
+        ? `<p class="lsub">Winner keeps both cars. Lose and your ${model(c.model).name} is gone, parts and all.${garage.cup?.uid === c.uid ? ' Your cup would end too.' : ''}</p>`
         : kind === 'free'
           ? `<p class="lsub">No bet, nothing to lose. A win pays ${cash(f.prize)} and full XP. Finish second and you still get ${cash(f.consolation)} and some XP.${w.can ? '' : ` Cash bets here start at ${cash(w.min)}.`}</p>`
           : `<div class="amount"><button data-bs="-1" aria-label="Bet less">−</button><b id="lbv">${cash(w.bet)}</b><button data-bs="1" aria-label="Bet more">+</button></div>` +
@@ -506,7 +506,7 @@ export function createDrag(X) {
           worth = garage.sellPrice(c, listPrice(c.model));
         return `<div class="pic ${on ? 'on' : ''}">${pic(c.model)}<b>${model(c.model).name}</b><span>${s.hp} hp, ${c.wins} won, ${c.losses} lost</span><strong>${s.pi}</strong>${
           on ? '<button disabled>Driving</button>' : `<button data-du="${c.uid}">Drive</button>`
-        }${garage.cars.length > 1 ? `<button class="sell" data-ds="${c.uid}">${selling === c.uid ? 'Confirm' : 'Sell'} ${cash(worth)}</button>` : ''}</div>`;
+        }${garage.cars.length > 1 ? `<button class="sell" data-ds="${c.uid}">${selling === c.uid ? (garage.cup?.uid === c.uid ? 'End your cup for' : 'Confirm') : 'Sell'} ${cash(worth)}</button>` : ''}</div>`;
       })
       .join('')}</div>${pager}`;
   }
