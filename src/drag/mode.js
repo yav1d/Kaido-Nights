@@ -5,6 +5,7 @@ import { RaceManager, Driver, PHASE, TREE, cleanRun } from './race.js';
 import { QUARTER, STEP, TUNING, launchZone } from './physics.js';
 import { partOf, GEARING, newCar, specsOf, partsFor, bestPi, classUp } from './cardata.js';
 import { CarJuice, JUICE } from './juice.js';
+import { Flares, chalkLine } from './flares.js';
 import { DragCamera, DRAG_CAMERA } from './camera.js';
 import { TRACTION, DRIVE_NAME, driveOf } from './traction.js';
 import {
@@ -21,6 +22,7 @@ import {
   shiftPay,
   partsValue,
   strip,
+  stripFor,
 } from './lobby.js';
 import { CLASSES, classOf } from '../garage/filter.js';
 import { listPrice, RETIRED } from './prices.js';
@@ -79,6 +81,8 @@ export function createDrag(X) {
     side = true,
     endT = 0,
     stripG = null,
+    stripAt = '', // which strip that was put up on
+    flares = null,
     lamps = [],
     view = null, // the side camera
     ran = 0, // how far the player's car got in the race just finished
@@ -87,7 +91,29 @@ export function createDrag(X) {
     flashAt = -1e9,
     smokeT = 0;
   const IDLE = { launched: false, acc: 0, nosOn: false, et: 0 };
-  const D = { open: false, active: false };
+  // the player's car decides where the races are run
+  const place = () => stripFor(classOf(specs(garage.car).pi));
+  const D = { open: false, active: false, place };
+  /* Flares burn on the lines of a strip that has them, in the lobby too. */
+  function light() {
+    if (!X.themes[place()].flares) return;
+    flares ??= new Flares((s, l, h) => X.track().pos(STRIP.start + s, l, h, new V3()), QUARTER, X.phone);
+    scene.add(flares.group);
+  }
+  D.tick = (t) => flares && (flares.time.value = t % 3600);
+  /** Turn a lamp into the light of the nearest burning line. */
+  D.flareLight = (lamp, p) => {
+    const T = X.world().t,
+      s = flares?.group.parent && flares.lines.map((q) => STRIP.start + q).find((q) => Math.abs(p.s - q) < 45);
+    if (!s) {
+      lamp.color.copy(T.lampC);
+      lamp.intensity = T.lampI * 1.6;
+      return;
+    }
+    X.track().pos(s + 3.5, 6.4, 1, lamp.position);
+    lamp.color.setRGB(0.12, 1, 0.26);
+    lamp.intensity = 95 * flares.flicker();
+  };
 
   /* ================= saving ================= */
   function load() {
@@ -149,7 +175,7 @@ export function createDrag(X) {
         render();
       },
       [garage.car.model],
-      'strip',
+      place(),
     );
   };
   // put the chosen car on the strip, turning for the camera
@@ -165,12 +191,13 @@ export function createDrag(X) {
   function show() {
     D.leave();
     X.clearCars();
-    X.loadTrack('strip');
+    X.loadTrack(place());
     D.open = true;
     G.state = 'menu';
     look = null;
     stand(garage.car.model, paintOf(garage.car));
     X.noTraffic();
+    light();
     G.orbit = -0.62;
     X.world().update(G.me.s, 99);
     X.setUI('lobby');
@@ -204,7 +231,7 @@ export function createDrag(X) {
     stand(garage.car.model, paintOf(garage.car));
     X.prune([garage.car.model]);
   }
-  const swap = () => X.busy(() => (show(), render()), [garage.car.model], 'strip');
+  const swap = () => X.busy(() => (show(), render()), [garage.car.model], place());
   D.leave = () => {
     if (race && garage.pending) {
       garage.settle(false);
@@ -215,6 +242,7 @@ export function createDrag(X) {
     race = null;
     D.open = D.active = false;
     if (stripG) scene.remove(stripG);
+    if (flares) scene.remove(flares.group);
     if (X.camKeep.v !== null) {
       set.cam = X.camKeep.v;
       X.camKeep.v = null;
@@ -648,13 +676,15 @@ export function createDrag(X) {
       plan = {};
       render();
     } else if (d.da === 'fit') {
-      const was = classOf(specs(garage.car).pi);
+      const was = classOf(specs(garage.car).pi),
+        from = place();
       if (garage.fitAll(garage.car, plan)) {
         plan = {};
         save();
         const is = classOf(specs(garage.car).pi);
-        note = `Fitted. The ${model(garage.car.model).name} is ${is === was ? 'still' : 'now'} class ${is}.`;
+        note = `Fitted. The ${model(garage.car.model).name} is ${is === was ? 'still' : 'now'} class ${is}.${place() === from ? '' : ` Its races are now at the ${X.themes[place()].name}.`}`;
         $('lb').scrollTop = 0;
+        if (place() !== from) return (swap(), true);
       }
       render();
     } else if (d.du) {
@@ -745,7 +775,7 @@ export function createDrag(X) {
     }
     save();
     snd.start();
-    X.busy(() => begin(c, foe, wager), [c.model, foe.car.model], 'strip');
+    X.busy(() => begin(c, foe, wager), [c.model, foe.car.model], place());
   };
   function begin(c, foe, wager) {
     const pend = garage.pending;
@@ -754,7 +784,7 @@ export function createDrag(X) {
     garage.pending = pend;
     X.clearCars();
     X.clearTyres();
-    X.loadTrack('strip');
+    X.loadTrack(place());
     X.noTraffic();
     mine = { me: specs(c), rival: specs(foe.car), foe, wager, model: c.model };
     race = new RaceManager(mine.me, mine.rival, new Driver(foe.skill));
@@ -1096,7 +1126,14 @@ export function createDrag(X) {
 
   /* ================= start tree and distance boards ================= */
   function build() {
-    if (!stripG) {
+    const chalk = !!X.themes[place()].flares;
+    if (!stripG || stripAt !== place()) {
+      stripG?.traverse((o) => {
+        o.geometry?.dispose();
+        o.material?.map?.dispose();
+        o.material?.dispose();
+      });
+      stripAt = place();
       stripG = new THREE.Group();
       const dark = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.6 }),
         post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.5, 0.16), dark);
@@ -1144,6 +1181,12 @@ export function createDrag(X) {
           startBoard.transparent = true;
         }
         stripG.add(m);
+        if (chalk && (d === 0 || d === QUARTER)) {
+          const c = chalkLine(d ? 'FINISH' : '', !!d);
+          X.track().pos(STRIP.start + d + c.userData.mid, 0, 0.007, c.position);
+          stripG.add(c);
+          continue;
+        }
         const line = new THREE.Mesh(
           new THREE.PlaneGeometry(10, big ? 0.35 : 0.12).rotateX(-Math.PI / 2),
           new THREE.MeshBasicMaterial({
@@ -1169,6 +1212,7 @@ export function createDrag(X) {
     }
     startBoard.opacity = 1;
     scene.add(stripG);
+    light();
   }
   function groove() {
     const t = new THREE.CanvasTexture(

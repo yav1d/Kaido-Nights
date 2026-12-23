@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { canvas, rng, fbm, vnoise, lerp, clamp } from '../engine/util.js';
+import { GOLDEN, SPLIT, TSUZURA, layOut } from './course.js';
 const C = (h, k = 1) => new THREE.Color(h).multiplyScalar(k);
 export const THEMES = {
   sunset: {
@@ -39,7 +40,7 @@ export const THEMES = {
     grade: { lift: [0.012, 0.008, 0.02], gain: [1.05, 1, 0.95], sat: 1.08 },
     traffic: 1,
   },
-  // the drag strip: dead straight and flat. It belongs to drag mode, so the menu's map list leaves it out
+  // the drag strips: dead straight, flat and equally wide. They belong to drag mode, so other modes leave them out
   strip: {
     name: 'Quarter Mile',
     desc: 'One on one, first across the line',
@@ -72,6 +73,44 @@ export const THEMES = {
     exp: 1.05,
     bloom: 0.16,
     grade: { lift: [0.01, 0.008, 0.018], gain: [1.04, 1, 0.96], sat: 1.08 },
+    traffic: 0,
+  },
+  flare: {
+    name: 'Flare Tunnel',
+    desc: 'Underground, lit by green flares',
+    hidden: 1,
+    // flares and chalk mark the lines, not a gate
+    flares: 1,
+    km: 0.702336,
+    lanes: 2,
+    two: 1,
+    lw: 5,
+    shL: 1.4,
+    shR: 7.8,
+    curves: [],
+    hills: [],
+    lampH: 5.4,
+    // over the side the camera is on, so it lights what you see of the cars
+    lampLat: 6.5,
+    top: C(0x04070c, 0.4),
+    mid: C(0x060b10, 0.4),
+    hor: C(0x0a1214, 0.4),
+    sun: C(0xbfd4ff, 0),
+    sunDir: [0.72, 0.42, -0.42],
+    cloud: C(0x000000, 0),
+    cloudAmt: 0,
+    stars: 0,
+    fog: C(0x0c1613, 0.5),
+    fogD: 0.0022,
+    dir: C(0x8fb0ff, 0.1),
+    hemi: [C(0xa3b8b0), C(0x5a645c), 1.25],
+    env: 1.1,
+    lampI: 32,
+    lampC: C(0xffe6c4),
+    night: 1,
+    exp: 1.08,
+    bloom: 0.28,
+    grade: { lift: [0.003, 0.008, 0.007], gain: [1, 1.02, 0.98], sat: 1.1 },
     traffic: 0,
   },
   midnight: {
@@ -270,6 +309,110 @@ export const THEMES = {
     grade: { lift: [0.004, 0.01, 0.014], gain: [1.02, 1.01, 0.98], sat: 1.1 },
     traffic: 0.7,
   },
+  golden: {
+    name: 'Golden Gate Run',
+    desc: 'City hills, the bridge, the headlands',
+    course: GOLDEN,
+    base: 26,
+    soft: 1,
+    sea: 0,
+    show: 2330,
+    km: layOut(GOLDEN).len / 1000,
+    lanes: 3,
+    lw: 3.6,
+    shL: 1.3,
+    shR: 1.2,
+    top: C(0x2f6fb4, 0.95),
+    mid: C(0x9cc4e2, 1.05),
+    hor: C(0xf1e3cf, 1.12),
+    sun: C(0xffecc8, 34),
+    sunDir: [-0.66, 0.42, 0.3],
+    cloud: C(0xffffff, 1.1),
+    cloudAmt: 0.36,
+    stars: 0,
+    fog: C(0xcfd8dc, 0.86),
+    fogD: 0.00062,
+    dir: C(0xffeccc, 3.5),
+    hemi: [C(0xa8c8ea), C(0x8a7a5e), 0.95],
+    env: 0.9,
+    lampI: 0,
+    lampC: C(0xffffff),
+    night: 0,
+    exp: 0.84,
+    bloom: 0.12,
+    grade: { lift: [0.006, 0.009, 0.014], gain: [1.04, 1, 0.97], sat: 1.08 },
+    traffic: 0.65,
+  },
+  split: {
+    name: 'Deep Line Tunnels',
+    desc: 'Tubes split and rejoin: pick your side',
+    course: SPLIT,
+    // one way only: nothing comes the other way
+    one: 1,
+    km: layOut(SPLIT).len / 1000,
+    lanes: 4,
+    lw: 3.5,
+    shL: 1,
+    shR: 1,
+    lampH: 5.4,
+    top: C(0x081433, 0.5),
+    mid: C(0x12274f, 0.55),
+    hor: C(0x2b3f6b, 0.62),
+    sun: C(0xbfd4ff, 3),
+    sunDir: [0.4, 0.62, -0.5],
+    cloud: C(0x7f98c4, 0.4),
+    cloudAmt: 0.45,
+    stars: 1,
+    fog: C(0x141c28, 0.5),
+    fogD: 0.0016,
+    dir: C(0x8fb0ff, 0.12),
+    hemi: [C(0x7f94b4), C(0x3c3a38), 0.62],
+    env: 0.6,
+    lampI: 26,
+    lampC: C(0xffe0b8),
+    night: 1,
+    exp: 1.08,
+    bloom: 0.26,
+    grade: { lift: [0.004, 0.006, 0.014], gain: [1.02, 1, 1], sat: 1.1 },
+    traffic: 0.6,
+  },
+  tsuzura: {
+    name: 'Tsuzura Switchbacks',
+    desc: 'Tight hairpins, up and over a mountain',
+    course: TSUZURA,
+    // the hillside follows the climb, from leg to leg
+    slope: 1,
+    keep: 700,
+    ahead: 1150,
+    show: 470,
+    km: layOut(TSUZURA).len / 1000,
+    lanes: 2,
+    two: 1,
+    flow: [3, 4],
+    lw: 3.3,
+    shL: 0.7,
+    shR: 0.7,
+    top: C(0x47608f, 0.8),
+    mid: C(0xc7a9a0, 0.92),
+    hor: C(0xffb27c, 1.12),
+    sun: C(0xffb878, 22),
+    sunDir: [-0.7, 0.36, -0.42],
+    cloud: C(0xffb49a, 0.95),
+    cloudAmt: 0.42,
+    stars: 0,
+    fog: C(0xc0a093, 0.66),
+    fogD: 0.0017,
+    dir: C(0xffc68e, 3),
+    hemi: [C(0x9fb0cf), C(0x5c4636), 1.2],
+    env: 1,
+    lampI: 0,
+    lampC: C(0xffffff),
+    night: 0,
+    exp: 0.98,
+    bloom: 0.16,
+    grade: { lift: [0.01, 0.009, 0.016], gain: [1.05, 1, 0.95], sat: 1.06 },
+    traffic: 0.2,
+  },
 };
 export function makeSky(t) {
   const u = {
@@ -377,7 +520,23 @@ export function makeSkyline(t, id) {
       }
       return;
     }
-    if (id === 'touge') {
+    if (id === 'golden') {
+      // the hills around the bay
+      for (let l = 0; l < 3; l++) {
+        g.fillStyle = ['rgba(150,174,190,.6)', 'rgba(128,146,140,.75)', 'rgba(124,128,96,.85)'][l];
+        g.beginPath();
+        g.moveTo(0, h);
+        for (let x = 0; x <= w; x += 5) {
+          const a = (x / w) * Math.PI * 2,
+            n = fbm(Math.cos(a) * (2.4 + l * 1.7) + 80 + l * 7, Math.sin(a) * (2.4 + l * 1.7) + 80, 5);
+          g.lineTo(x, h - Math.max(0, (n - 0.36) * (300 - l * 70)));
+        }
+        g.lineTo(w, h);
+        g.fill();
+      }
+      return;
+    }
+    if (id === 'touge' || id === 'tsuzura') {
       // misty ridgelines, paler the further away they are
       for (let l = 0; l < 4; l++) {
         g.fillStyle = ['rgba(150,166,180,.6)', 'rgba(122,142,154,.75)', 'rgba(92,114,116,.85)', 'rgba(66,86,74,.95)'][l];
@@ -640,7 +799,15 @@ const signs = [
   ['芝浦', 'Shibaura', '浜崎橋', 'Hamazakibashi'],
 ];
 export function signTex(i, canyon) {
-  const s = canyon
+  const s =
+    canyon === 2
+      ? [
+          ['Lombard St', '1/2 MILE', 'Marina', ''],
+          ['Golden Gate Br', 'NORTH 101', 'Presidio  1', ''],
+          ['Golden Gate Br', 'ALL LANES', 'Marin County', ''],
+          ['Vista Point', 'EXIT 442', 'Sausalito  3', ''],
+        ][i % 4]
+      : canyon
     ? [
         ['Dry Creek', 'EXIT 41', 'Red Mesa  12', ''],
         ['Red Mesa', 'EXIT 48', 'Cactus Flat  27', ''],
@@ -679,6 +846,78 @@ export function signTex(i, canyon) {
     }),
   );
 }
+/** The lit board ahead of a fork: what this side is like, with an arrow to it. */
+export const boardTex = (text, right) =>
+  tex(
+    canvas(1024, 316, (g, w, h) => {
+      const c = right ? '#ffa01e' : '#3fb4ff';
+      g.fillStyle = '#05070b';
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = c;
+      g.lineWidth = 10;
+      g.strokeRect(10, 10, w - 20, h - 20);
+      g.fillStyle = c;
+      g.save();
+      g.translate(right ? w - 130 : 130, h / 2);
+      if (!right) g.scale(-1, 1);
+      g.beginPath();
+      for (const [x, y] of [[-70, -24], [10, -24], [10, -78], [82, 0], [10, 78], [10, 24], [-70, 24]]) g.lineTo(x, y);
+      g.fill();
+      g.restore();
+      g.fillStyle = '#fff';
+      g.textAlign = 'center';
+      g.font = '700 104px Arial,sans-serif';
+      const [a, b] = text.split(', '),
+        x = w / 2 + (right ? -80 : 80);
+      g.fillText(a, x, h / 2 - 14, 700);
+      g.fillStyle = c;
+      g.fillText(b, x, h / 2 + 96, 700);
+    }),
+  );
+/** A yellow diamond with the shape of the corner to come. */
+export const warnTex = (kind, d) =>
+  tex(
+    canvas(256, 256, (g) => {
+      g.translate(128, 128);
+      for (const [r, c] of [
+        [124, '#17130a'],
+        [114, '#f2b705'],
+      ]) {
+        g.fillStyle = c;
+        g.beginPath();
+        for (const [x, y] of [[0, -r], [r, 0], [0, r], [-r, 0]]) g.lineTo(x, y);
+        g.fill();
+      }
+      g.scale(d, 1);
+      g.strokeStyle = g.fillStyle = '#17130a';
+      g.lineWidth = 17;
+      g.beginPath();
+      g.moveTo(-22, 66);
+      let tip;
+      if (kind === 'hairpin') {
+        g.lineTo(-22, -20);
+        g.arc(6, -20, 28, Math.PI, 0);
+        g.lineTo(34, 14);
+        tip = [34, 20, Math.PI / 2];
+      } else if (kind === 's-bend') {
+        g.bezierCurveTo(-22, 10, 26, 22, 24, -14);
+        g.bezierCurveTo(22, -40, -14, -26, -14, -46);
+        tip = [-14, -50, -Math.PI / 2];
+      } else {
+        g.lineTo(-22, 0);
+        g.quadraticCurveTo(-22, -34, 14, -34);
+        tip = [18, -34, 0];
+      }
+      g.stroke();
+      g.translate(tip[0], tip[1]);
+      g.rotate(tip[2]);
+      g.beginPath();
+      g.moveTo(0, -23);
+      g.lineTo(32, 0);
+      g.lineTo(0, 23);
+      g.fill();
+    }),
+  );
 export function neonTex(i) {
   const s = [
     ['熱湯', '#ff4a3c'],

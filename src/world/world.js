@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rng, fbm, lerp, smooth, clamp } from '../engine/util.js';
-import { textures, signTex, neonTex } from './env.js';
+import { textures, signTex, neonTex, boardTex, warnTex } from './env.js';
+import { SCENES } from './maps.js';
 const CH = 200,
   V3 = THREE.Vector3,
   W1 = [1, 1, 1],
@@ -77,9 +78,9 @@ export class World {
     this.R = this.half + t.shR;
     this.med = id === 'sunset' ? 5 : id === 'tropic' ? 4 : 1.2;
     // a two-way road has no second carriageway
-    this.opp = t.two ? 1e5 : this.R + this.med + t.shR + this.half;
+    this.opp = t.two || t.one ? 1e5 : this.R + this.med + t.shR + this.half;
     this.lampLat = this.L - 0.4;
-    this.lampH = 9.2;
+    this.lampH = t.lampH || 9.2;
     this.U = {
       uLamp: { value: t.lampC.clone().multiplyScalar(t.lampI) },
       uLat: { value: new THREE.Vector2(this.lampLat + 2.4, this.opp + this.half + t.shL - 2) },
@@ -134,6 +135,31 @@ export class World {
       const x = signTex(i, id === 'canyon');
       m['s' + i] = S({ map: x, emissive: t.night ? 0xffffff : 0, emissiveMap: x, emissiveIntensity: 0.35, roughness: 0.5 });
     }
+    if (t.one) {
+      // a row of lamps over each half of the road
+      this.U.uLat.value.set(-this.half / 2, this.half / 2);
+      m.paint.roughness = 0.35;
+    }
+    if (t.flares) this.U.uLat.value.set(-3.5, t.lampLat);
+    if (t.course) {
+      const board = (k, x, glow) =>
+        (m[k] = S({ map: x, emissive: 0xffffff, emissiveMap: x, emissiveIntensity: glow, roughness: 0.5, alphaTest: 0.5 }));
+      track.lay.forks.forEach((f, i) => f.signs.forEach((x, j) => board('s' + (i * 2 + j), boardTex(x, j), 1.1)));
+      if (id === 'golden') for (let i = 0; i < 4; i++) board('s' + i, signTex(i, 2), 0.1);
+      if (!t.one)
+        for (const k of ['hairpin', 's-bend', 'closing', 'compound'])
+          for (const l of ['', 'L']) board('w_' + k + l, warnTex(k, l ? -1 : 1), 0.12);
+    }
+    if (t.sea !== undefined && id === 'golden') {
+      // open water out to the horizon; it follows the player
+      const g = new Geo();
+      for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) g.v(x * 2600, 0, z * 2600, 0, 1, 0, 0, 0, W1, 0, -99, -99);
+      g.i.push(0, 2, 1, 0, 3, 2);
+      this.sea = new THREE.Mesh(g.build(), m.water);
+      this.sea.position.y = t.sea;
+      this.sea.frustumCulled = false;
+      this.group.add(this.sea);
+    }
     if (t.night)
       for (let i = 0; i < 6; i++)
         m['n' + i] = new THREE.MeshBasicMaterial({ map: neonTex(i), color: new THREE.Color(2.2, 2.2, 2.2) });
@@ -177,6 +203,12 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
     return this.b[k] || (this.b[k] = new Geo());
   }
   P(s, l, h) {
+    // on one side of a fork, when `side` says so
+    if (this.side) {
+      const f = this.tr.half(s, this.side);
+      l += f.x;
+      h += f.y;
+    }
     return this.tr.pos(s, l, h, new V3()).sub(this.o);
   }
   ribbon(k, prof, s0, s1, st, { us = 0.25, vs = 0.25, c = W1 } = {}) {
@@ -214,7 +246,14 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
   box(k, s, l, h, w, ht, d, { c = W1, uv = 0, rot = 0, ou = 0, ov = 0, top = true } = {}) {
     const g = this.g(k),
       a = this.tr.at(s, {}),
-      co = Math.cos(a.h + rot),
+      f = this.side ? this.tr.half(s, this.side) : null;
+    if (f) {
+      rot += Math.atan(f.dx);
+      a.x += Math.cos(a.h) * f.x;
+      a.z += Math.sin(a.h) * f.x;
+      a.y += f.y;
+    }
+    const co = Math.cos(a.h + rot),
       si = Math.sin(a.h + rot),
       c0 = Math.cos(a.h),
       s0 = Math.sin(a.h),
@@ -321,7 +360,7 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
       g.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
     }
   }
-  rail(l, s0, s1, face) {
+  rail(l, s0, s1, face, st = 4) {
     const p = [
       [0, 0.46],
       [0.05, 0.52],
@@ -331,8 +370,8 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
       [0, 0.74],
     ].map(([a, h]) => [l + a * face, h]);
     if (face > 0) p.reverse();
-    this.ribbon('metal', p, s0, s1, 4);
-    this.ribbon('metal', p.map((q) => [q[0] - 0.012 * face, q[1]]).reverse(), s0, s1, 8);
+    this.ribbon('metal', p, s0, s1, st);
+    this.ribbon('metal', p.map((q) => [q[0] - 0.012 * face, q[1]]).reverse(), s0, s1, st < 4 ? st : 8);
     for (let s = s0 + 1; s < s1; s += 4) this.box('metal', s, l - 0.1 * face, -0.3, 0.1, 1.02, 0.12, { c: [0.8, 0.8, 0.8] });
   }
   lamp(s, l, dir, on) {
@@ -489,17 +528,19 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
     this.b = {};
     this.o = this.tr.pos(s0, 0, 0, new V3());
     const c = { s0, s1, R, i, L, O: opp + half + t.shL, Rr: this.R, ol: opp - half - t.shR };
-    this.ribbon(
-      'road',
-      [
-        [L, 0],
-        [c.Rr, 0],
-      ],
-      s0,
-      s1,
-      4,
-    );
-    if (!t.two)
+    // the tubes lay their own, as it splits
+    if (!t.one)
+      this.ribbon(
+        'road',
+        [
+          [L, 0],
+          [c.Rr, 0],
+        ],
+        s0,
+        s1,
+        t.course ? 2 : 4,
+      );
+    if (!t.two && !t.one)
       this.ribbon(
         'road',
         [
@@ -508,10 +549,10 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
         ],
         s0,
         s1,
-        8,
+        t.course ? 4 : 8,
       );
-    this[id](c);
-    if (this.finish >= s0 && this.finish < s1) this.gate(this.finish);
+    SCENES[id] ? SCENES[id](this, c) : this[id](c);
+    if (this.finish >= s0 && this.finish < s1 && !t.flares) this.gate(this.finish);
     const grp = new THREE.Group();
     for (const k in this.b) {
       const m = new THREE.Mesh(this.b[k].build(), this.mat[k]);
@@ -1516,7 +1557,8 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
       for (const p of A) g.v(p.x, p.y, p.z, n.x, n.y, n.z, 0, 0, c, s - this.s0, l, 0.5);
       g.i.push(o, o + 1, o + 2, o, o + 2, o + 3, o, o + 2, o + 1, o, o + 3, o + 2);
     };
-    const x = l + 0.13 * f,
+    // round a tight bend a flat board bulges past the arrow painted on it
+    const x = l + (0.13 + 6.5 * Math.abs(this.tr.at(s, {}).k)) * f,
       ym = (y0 + y1) / 2,
       red = [0.6, 0.03, 0.03];
     quad(
@@ -1636,8 +1678,14 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
       }
   }
   update(s, max = 1) {
-    const a = Math.max(0, Math.floor((s - 260) / CH)),
-      b = Math.floor((s + 1500) / CH);
+    // on a pass the road just driven is still in sight below
+    const a = Math.max(0, Math.floor((s - (this.t.keep || 260)) / CH)),
+      b = Math.floor((s + (this.t.ahead || 1500)) / CH);
+    if (this.sea) {
+      const p = this.tr.at(s, this._s || (this._s = {}));
+      this.sea.position.x = p.x;
+      this.sea.position.z = p.z;
+    }
     for (const [k, g] of this.chunks)
       if (k < a || k > b) {
         g.traverse((o) => o.geometry?.dispose());
@@ -1651,6 +1699,7 @@ if(uLamp.r>0.&&vRoad.z>-2.){float nl=mix(.45,1.,clamp(vUp,0.,1.));totalEmissiveR
       }
   }
   dispose() {
+    this.sea?.geometry.dispose();
     for (const g of this.chunks.values()) g.traverse((o) => o.geometry?.dispose());
     this.chunks.clear();
     this.scene.remove(this.group);

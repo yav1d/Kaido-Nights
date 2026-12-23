@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clamp, lerp, smooth, damp, rng, canvas, softRect } from './engine/util.js';
 import { Track } from './world/track.js';
+import { DS, layOut } from './world/course.js';
 import { CARS, CATS, TRAFFIC } from './cars/specs.js';
 import { needScans, freeScan, scanReady } from './cars/scan.js';
 import { FILL, AMB } from './cars/cabin.js';
@@ -228,10 +229,32 @@ function loadTrack(id) {
 const laneX = (i) => (i + 0.5) * theme.lw - world.half,
   laneOf = (x) => clamp(Math.floor((x + world.half) / theme.lw), 0, theme.lanes - 1);
 function place(o, s, lat, yaw = 0, y = 0) {
-  const a = track.at(s, place.a || (place.a = {}));
-  o.position.set(a.x + Math.cos(a.h) * lat, a.y + y, a.z + Math.sin(a.h) * lat);
-  o.rotation.set(Math.atan(a.g), -(a.h + yaw), 0, 'YXZ');
+  const a = track.at(s, place.a || (place.a = {})),
+    f = track.shift(s, lat),
+    l = lat + f.x;
+  o.position.set(a.x + Math.cos(a.h) * l, a.y + y + f.y, a.z + Math.sin(a.h) * l);
+  o.rotation.set(Math.atan(a.g + f.dy), -(a.h + yaw + Math.atan(f.dx)), 0, 'YXZ');
   return o;
+}
+/** Where a car at `lat` is in the world: like track.pos, but on its own side of a fork. */
+function spot(s, lat, h = 0, v) {
+  const f = track.shift(s, lat),
+    x = f.x,
+    y = f.y;
+  return track.pos(s, lat + x, h + y, v);
+}
+// lanes on the two sides of the wall in a fork
+const sideOf = (l) => (l < theme.lanes / 2 ? -1 : 1),
+  parted = (a, l) => !!theme.course && sideOf(l) !== sideOf(a.lane) && track.walled(a.s, 25 + a.v * 0.9),
+  apart = (a, o) => !!theme.course && a.lat < 0 !== o.lat < 0 && track.walled(a.s);
+// the speed the road ahead allows, slowing at `br` m/s² for corners taken at `g` m/s² sideways
+function pace(s, lat, g, br, reach = 170, dir = 1) {
+  let v = 999;
+  for (let d = reach; d >= 0; d -= 6) {
+    const c = Math.sqrt(g / Math.max(1e-5, Math.abs(track.bend(Math.max(0, s + d * dir), lat))));
+    v = Math.min(c, Math.sqrt(v * v + 2 * br * 6));
+  }
+  return v;
 }
 
 /* ================= shared effects ================= */
@@ -358,7 +381,7 @@ function drawGuide(dt) {
     // the speed each point allows, worked back from the far end at a comfortable braking rate
     okV[NG] = 999;
     for (let i = NG; i--;) {
-      const k = Math.abs(track.at(s0 + i * GS, {}).k);
+      const k = Math.abs(track.bend(s0 + i * GS, laneX(p.lane)));
       okV[i] = Math.min(Math.sqrt((p.bite || 12) / Math.max(k, 1e-5)), Math.sqrt(okV[i + 1] ** 2 + 2 * 7 * GS));
     }
     for (let i = 0; i < NG; i++) {
@@ -897,7 +920,7 @@ class Actor {
     this.latV = clamp(this.latV, -m, m);
     this.lat += this.latV * dt;
     this.yaw = damp(this.yaw, Math.atan2(this.latV, Math.max(8, this.v)) * 1.15, 14, dt);
-    const k = track.at(this.s, {}).k,
+    const k = track.bend(this.s, this.lat),
       ay = clamp(a + k * this.v * this.v, -16, 16);
     this.ay = ay;
     this.roll = damp(this.roll, ay * 0.0032, 7, dt);
@@ -912,7 +935,9 @@ class Actor {
   }
   corner(k, dt) {
     const g = (Math.abs(k) * this.v * this.v) / 9.81,
-      q = Math.sign(k) * smooth(14, 26, this.v),
+      // a hairpin is slow, but the car still turns on its tail
+      tight = smooth(0.02, 0.045, Math.abs(k)),
+      q = Math.sign(k) * smooth(lerp(14, 6, tight), lerp(26, 11, tight), this.v),
       t = (this.ct = (this.ct || this.lane * 2) + dt);
     const need = smooth(0.6, 1.75, track.turn(this.s)),
       // planted: the nose tucks in toward the inside
@@ -1003,7 +1028,7 @@ function tyres(dt) {
           marks.instanceMatrix.needsUpdate = true;
         }
         if (a.sm >= 1 && !a.axles) {
-          track.pos(s - Math.random() * step, lat, 0.16, twp);
+          spot(s - Math.random() * step, lat, 0.16, twp);
           const f = a.v * (0.3 + Math.random() * 0.2);
           twv.set(
             Math.sin(R.h) * f + (Math.random() - 0.5) * 1.6,
@@ -1095,11 +1120,13 @@ function drive(a, th, br, nos, dt, manual) {
   F = Math.min(F, c.mass * grip * (c.awd ? 1 : 0.68 + 0.1 * clamp(a.v / 30)));
   const D =
     (c.cd || 0.36) * a.v * a.v * (1 - 0.5 * (a.tow || 0)) + c.mass * 0.12 + (th < 0.05 ? c.mass * (0.5 + a.v * 0.008) : 0);
-  const kap = Math.abs(track.at(a.s, {}).k),
+  const kap = Math.abs(track.bend(a.s, a.lat)),
     over = Math.max(0, kap * a.v * a.v - grip * 1.12);
   a.over = over;
   a.bite = grip * 1.12;
-  a.acc = F / c.mass - (D / c.mass) * (a.v > 0.3 ? 1 : 0) - br * grip * 0.98 * (a.v > 0.2 ? 1 : 0) - Math.min(over * 1.5, 11);
+  a.acc = F / c.mass - (D / c.mass) * (a.v > 0.3 ? 1 : 0) - br * grip * 0.98 * (a.v > 0.2 ? 1 : 0) -
+    // where there are real corners sliding does not slow you like braking does: it carries you wide
+    (theme.course ? Math.min(over * 0.35, 3.5) : Math.min(over * 1.5, 11));
   a.v = Math.max(0, a.v + a.acc * dt);
   a.brake = br;
 }
@@ -1264,7 +1291,7 @@ function spawn(t, s, dirn = 1) {
     hkN: 0,
     quick: 0,
   });
-  t.gh = t.pull = t.warn = 0;
+  t.gh = t.pull = t.warn = t.want = 0;
   if (theme.wrong) {
     if (dirn < 0) {
       // against the flow: every car joins behind the last one, and two lanes or more always stay open
@@ -1333,6 +1360,13 @@ function spawn(t, s, dirn = 1) {
   for (let k = 0; k < 30 && traffic.some((o) => o !== t && o.dir > 0 && o.lane === 0 && Math.abs(o.s - t.s) < 18); k++) t.s += 20;
   return false;
 }
+// on roads with real corners everyone slows down for them
+function bends(t, dt) {
+  t.want ||= t.v0;
+  const r = track.at(t.s, {}).k;
+  t.v0 = Math.min(t.want, pace(t.s, clamp(t.lat, world.L, world.R), 6.5, 3, 60, t.dir) * (t.dir < 0 && !theme.two ? 1 / Math.max(0.5, 1 - r * t.lat) : 1));
+  if (t.v > t.v0 + 3) t.v -= 7 * dt;
+}
 function initTraffic(s0) {
   traffic = [];
   const den = volume();
@@ -1366,6 +1400,7 @@ function initTraffic(s0) {
     spawn(t, s0 + 170 + (i / n) * 1150 + Math.random() * 20);
     traffic.push(t);
   }
+  if (theme.one) return;
   const far = Math.round(20 * den);
   for (let i = 0; i < far; i++) {
     const t = {};
@@ -1439,6 +1474,7 @@ function against(t, dt) {
 }
 function stepTraffic(dt, ref) {
   for (const t of traffic) {
+    if (theme.course) bends(t, dt);
     if (t.dir < 0) {
       if (theme.two) oncoming(t, dt);
       else if (theme.wrong) against(t, dt);
@@ -1503,6 +1539,7 @@ function stepTraffic(dt, ref) {
       if (
         l >= 0 &&
         l < theme.lanes &&
+        !parted(t, l) &&
         !G.all.some((o) => o !== t && o.dir !== -1 && o.lane === l && Math.abs(o.s - t.s) < 28) &&
         !(G.me.s < t.s && t.s - G.me.s < 70)
       ) {
@@ -1515,6 +1552,7 @@ function stepTraffic(dt, ref) {
       if (t.blink <= 0) {
         t.blink = 0;
         if (
+          !parted(t, t.next) &&
           !G.all.some(
             (o) =>
               o !== t &&
@@ -1650,7 +1688,7 @@ function toMenu() {
   loadTrack(set.track);
   trafficTypes();
   traffic = [];
-  world.update(130, 99);
+  world.update(CarSpawnPoint.s, 99);
   park(set.car);
   G.orbit = G.orbit ?? -0.62;
   setUI('menu');
@@ -1867,7 +1905,7 @@ function hit(k, o, side) {
   G.combo = 0;
   snd.crash(clamp(k));
   const me = G.me,
-    p = track.pos(me.s + (side ? 0 : me.hl * Math.sign(o.s - me.s)), me.lat + (side || 0) * me.hw, 0.5),
+    p = spot(me.s + (side ? 0 : me.hl * Math.sign(o.s - me.s)), me.lat + (side || 0) * me.hw, 0.5),
     a = track.at(me.s, {}),
     v = new V3(Math.sin(a.h), 0, -Math.cos(a.h)).multiplyScalar(me.v);
   spark(p, v, (14 + k * 40) | 0);
@@ -1931,8 +1969,9 @@ function collide(dt) {
     if (as < H && al < W) {
       if (o.side) {
         if (p.cool <= 0) {
-          const s = Math.sign(dl) || 1;
-          p.lane = laneOf(p.lat - s * 1.1);
+          const s = Math.sign(dl) || 1,
+            l = laneOf(p.lat - s * 1.1);
+          if (!parted(p, l)) p.lane = l;
           p.latV = -s * 4.5;
           p.v *= 0.955;
           p.cool = 0.35;
@@ -1963,7 +2002,7 @@ function collide(dt) {
       if (ds > 0) o.nm = 1;
       else if (o.nm === 1 && as > 0.5) {
         o.nm = 2;
-        if (al < theme.lw * 1.25 && p.v - o.v > 8 && p.cool <= 0) near(o, dl);
+        if (al < theme.lw * 1.25 && p.v - o.v > 8 && p.cool <= 0 && !apart(p, o)) near(o, dl);
       }
     }
   }
@@ -2066,7 +2105,7 @@ function ai(a, dt) {
     if (here < look * 0.95)
       for (const d of [-1, 1]) {
         const l = a.lane + d;
-        if (l < 0 || l >= theme.lanes) continue;
+        if (l < 0 || l >= theme.lanes || parted(a, l)) continue;
         if (
           G.all.some(
             (o) =>
@@ -2104,19 +2143,24 @@ function ai(a, dt) {
     rb = gapP > 0 ? lerp(0.1, 0.5, good) * smooth(5, 150, gapP) : -lerp(0.4, 0.06, good) * smooth(25, 240, -gapP);
   a.rb = rb;
   const k = Math.abs(track.at(a.s + 40, {}).k),
-    vmax = Math.min(
-      lerp(60 + 12 * (a.skill - 0.9) * 10, Math.max(p.v, 52), 0.45) * (1 + rb),
-      Math.sqrt((a.spec.grip * (11 + Math.max(0, rb) * 10)) / Math.max(k, 1e-5)),
-    );
+    corner = theme.course
+      ? pace(a.s, a.lat, a.spec.grip * (lerp(8.6, 11, good) + Math.max(0, rb) * 4), a.spec.grip * 7)
+      : Math.sqrt((a.spec.grip * (11 + Math.max(0, rb) * 10)) / Math.max(k, 1e-5)),
+    // between tight corners the player is slow too, and that says nothing about how fast a rival should go
+    vmax = Math.min(lerp(60 + 12 * (a.skill - 0.9) * 10, Math.max(p.v, 52), 0.45) * (1 + rb), corner);
   if (a.v > vmax) {
     th = 0.1;
+    if (theme.course && a.v > corner + 0.5) {
+      th = 0;
+      br = clamp((a.v - corner) * 0.3, 0.1, 1);
+    }
   }
   if (lead) {
     const dv = a.v - lead.v,
       ttc = g / Math.max(0.1, dv);
     if ((dv > 0 && ttc < 1.15 + dv * 0.012) || g < 3) {
       th = 0;
-      br = clamp(dv * 0.09 + (g < 3 ? 0.4 : 0), 0, 1);
+      br = Math.max(br, clamp(dv * 0.09 + (g < 3 ? 0.4 : 0), 0, 1));
     }
   }
   if (panic) {
@@ -2137,7 +2181,7 @@ function ai(a, dt) {
     }
   }
   drive(a, G.state === 'count' || G.t < a.react ? 0 : th, br, false, dt, false);
-  a.s += a.v * dt * Math.cos(a.yaw);
+  a.s += (a.v * dt * Math.cos(a.yaw)) / track.along(a.s, a.lat);
   if (lead && a.s + a.hl > lead.s - lead.hl) {
     a.s = lead.s - lead.hl - a.hl;
     a.v = Math.min(a.v, lead.v);
@@ -2216,6 +2260,7 @@ function honk() {
 const roomy = (o, l) =>
   l >= 0 &&
   l < theme.lanes &&
+  !parted(o, l) &&
   !G.all.some(
     (a) =>
       a !== o &&
@@ -2328,8 +2373,33 @@ function steer(d) {
   if (G.state !== 'race' || p.fin || p.cool > 0) return;
   const l = clamp(p.lane + d, 0, theme.lanes - 1);
   if (l !== p.lane) {
+    if (parted(p, l)) return;
     p.lane = l;
   }
+}
+/* Too fast into a corner: the car is pushed out a lane, and from the outside lane into the barrier */
+function runWide(p, dt) {
+  // a little too fast is forgiven for a moment, far too fast is not
+  const x = p.over - 5;
+  p.stun = Math.max(0, (p.stun || 0) - dt);
+  p.push = Math.max(0, (p.push || 0) + (x > 0 ? x * (1 + x / 8) : -12) * dt);
+  if (p.push < 7 || p.cool > 0) return;
+  p.push = 0;
+  const out = -Math.sign(track.bend(p.s, p.lat)),
+    l = p.lane + out;
+  if (l >= 0 && l < theme.lanes && !parted(p, l)) {
+    p.lane = l;
+    toast('Too fast: running wide');
+    return;
+  }
+  // slower than the corner could have been taken, so braking for it always pays
+  const c = Math.sqrt((p.bite || 12) / Math.max(1e-5, Math.abs(track.bend(p.s, p.lat))));
+  p.v = Math.min(p.v * 0.5, c * 0.35);
+  p.stun = 0.7;
+  p.latV = -out * 2.5;
+  p.cool = 0.6;
+  hit(0.45, { s: p.s }, out);
+  toast('Too fast: into the barrier');
 }
 function step(dt) {
   time += dt;
@@ -2360,14 +2430,16 @@ function step(dt) {
     G.t += dt;
     if (!p.fin) slingKey(p);
     const i = p.fin ? { th: 0, br: p.v > 30 ? 0.35 : 0, nos: false } : input();
+    if (p.stun > 0) i.th = 0;
     p.nosOn = !!(i.nos && i.th && p.v > 4);
     if (p.nosOn) G.nos = Math.max(0, G.nos - dt * 0.2);
     p.load = i.th;
     slipstream(p, dt);
     drive(p, i.th, i.br, p.nosOn, dt, set.manual);
     if (p.fin && theme.wrong && Math.abs(p.lat - laneX(p.lane)) < 0.7) p.lane = openLane(p);
-    p.s += p.v * dt * Math.cos(p.yaw);
+    p.s += (p.v * dt * Math.cos(p.yaw)) / track.along(p.s, p.lat);
     p.lateral(dt);
+    if (theme.course && !p.fin) runWide(p, dt);
     G.top = Math.max(G.top, p.v);
     if (G.opT > 0) G.opT -= dt;
     if (G.comboT > 0) {
@@ -2497,8 +2569,8 @@ function camera(dt) {
     camS.lat = damp(camS.lat, p.lat, 6.5, dt);
     camS.d = damp(camS.d, D + clamp(p.acc, -9, 12) * 0.045 + (p.nosOn ? 0.5 : 0), 4, dt);
     const dir = back ? -1 : 1;
-    track.pos(p.s - camS.d * dir, camS.lat, H, cam.position);
-    track.pos(p.s + 9 * dir, lerp(camS.lat, p.lat, 0.6), 0.95, tv);
+    spot(p.s - camS.d * dir, camS.lat, H, cam.position);
+    spot(p.s + 9 * dir, lerp(camS.lat, p.lat, 0.6), 0.95, tv);
     cam.up.set(0, 1, 0);
     cam.lookAt(tv);
     cam.rotateZ(-clamp(p.latV, -9, 9) * 0.0035);
@@ -2523,7 +2595,7 @@ function camera(dt) {
     cam.position.copy(tv);
     p.g.getWorldQuaternion(tq);
     cam.quaternion.copy(tq);
-    cam.rotateY(back ? Math.PI * 0.92 : -clamp(p.latV, -8, 8) * 0.011 - track.at(p.s + 30, {}).k * 14 + p.slide * 0.72);
+    cam.rotateY(back ? Math.PI * 0.92 : -clamp(p.latV, -8, 8) * 0.011 - clamp(track.bend(p.s + (theme.course ? 14 : 30), p.lat) * 14, -0.42, 0.42) + p.slide * 0.72);
     cam.rotateX(c === 2 ? -0.045 : -0.02);
     cam.rotateY(clamp(G.fy || 0, -2.2, 2.2));
     cam.rotateX(G.fp || 0);
@@ -3359,10 +3431,11 @@ function roadMap(g, p, key, [x0, y0, x1, y1], { edge, road, me, rival, w }) {
   const h0 = track.at(p.s, {}),
     C = Math.cos(h0.h),
     S = Math.sin(h0.h),
-    raw = (s) => {
+    raw = (s, side = 0) => {
       const a = track.at(s, {}),
-        dx = a.x - h0.x,
-        dz = a.z - h0.z;
+        l = side ? track.half(s, side).x : 0,
+        dx = a.x + Math.cos(a.h) * l - h0.x,
+        dz = a.z + Math.sin(a.h) * l - h0.z;
       return [dx * C + dz * S, dz * C - dx * S];
     },
     s0 = Math.max(0, p.s - 220),
@@ -3370,8 +3443,9 @@ function roadMap(g, p, key, [x0, y0, x1, y1], { edge, road, me, rival, w }) {
     pts = [],
     lo = [1e9, 1e9],
     hi = [-1e9, -1e9];
-  for (let i = 0; i <= 56; i++) {
-    const q = raw(lerp(s0, s1, i / 56));
+  const N = theme.course ? 150 : 56;
+  for (let i = 0; i <= N; i++) {
+    const q = raw(lerp(s0, s1, i / N));
     pts.push(q);
     for (const k of [0, 1]) {
       lo[k] = Math.min(lo[k], q[k]);
@@ -3394,6 +3468,13 @@ function roadMap(g, p, key, [x0, y0, x1, y1], { edge, road, me, rival, w }) {
   g.lineJoin = g.lineCap = 'round';
   g.beginPath();
   for (const q of pts) g.lineTo(...at(q));
+  // both ways round a fork
+  for (let l = Math.floor(s0 / (track.lay?.len || 1e9)); track.lay && l * track.lay.len < s1; l++)
+    for (const f of track.lay.forks) {
+      const a = Math.max(s0, f.a + l * track.lay.len),
+        b = Math.min(s1, f.b + l * track.lay.len);
+      if (a < b) for (const d of [-1, 1]) for (let i = 0; i <= 40; i++) g[i ? 'lineTo' : 'moveTo'](...at(raw(lerp(a, b, i / 40), d)));
+    }
   g.lineWidth = w * 1.85;
   g.strokeStyle = edge;
   g.stroke();
@@ -3418,7 +3499,7 @@ function roadMap(g, p, key, [x0, y0, x1, y1], { edge, road, me, rival, w }) {
   g.lineWidth = 2;
   for (const a of [...G.cars.filter((a) => a !== p), p]) {
     if (a.s < s0 || a.s > s1) continue;
-    const [x, y] = at(raw(a.s)),
+    const [x, y] = at(raw(a.s, a.lat < 0 ? -1 : 1)),
       r = w * (a === p ? 1.35 : 0.95);
     g.fillStyle = a === p ? me : rival;
     g.beginPath();
@@ -3508,13 +3589,13 @@ function boxOf(a, h) {
   return b;
 }
 function tboxOf(t, dt) {
-  const p = track.pos(t.s, t.lat),
+  const p = spot(t.s, t.lat),
     q = t.lp || p.clone();
   const b = {
     x: p.x,
     y: p.y + 1.6,
     z: p.z,
-    h: track.at(t.s, {}).h,
+    h: track.at(t.s, {}).h + Math.atan(track.shift(t.s, t.lat).dx),
     w: t.hw + 0.1,
     t: 1.75,
     l: t.hl + 0.1,
@@ -3543,6 +3624,7 @@ function render(dt) {
   }
   skyline.position.y += theme.night ? 50 : 60;
   sky.material.uniforms.tm.value = time;
+  D.tick(time);
   const c = p.o.position,
     sd = sky.material.uniforms.sunD.value,
     ss = 84 / sun.shadow.mapSize.x;
@@ -3556,7 +3638,11 @@ function render(dt) {
   sun.position.copy(tv).addScaledVector(sd, 120);
   if (theme.night || G.flash > 0) {
     const n = Math.round(p.s / 40);
-    if (theme.night) pts.forEach((l, i) => track.pos((n + i - 1) * 40, world.lampLat + 2.6, world.lampH, l.position));
+    // in the tubes the lamps hang over the middle of the half you are on
+    const lat = theme.one ? (p.lat < 0 ? -1 : 1) * world.half * 0.5 : (theme.lampLat ?? world.lampLat + 2.6);
+    if (theme.night) pts.forEach((l, i) => spot((n + i - 1) * 40, lat, world.lampH, l.position));
+    // one of them burns green while a line with flares is near
+    if (theme.flares) D.flareLight(pts[0], p);
     place(dm, p.s, p.lat + p.wide, p.yaw + p.slide);
     dm.scale.set(1, 1, 1);
     dm.updateMatrixWorld();
@@ -3594,8 +3680,8 @@ function render(dt) {
     cab = play ? set.cam === 2 : G.gar === 'cabin' && !!p.u.interior,
     mir = (play && Q[set.quality].mir && (set.cam === 2 || (set.cam === 3 && !PHONE)) && !key.KeyR && (set.hud || set.cam === 2)) || (!play && cab);
   if (mir && fr % Q[set.quality].mir === 0) {
-    track.pos(p.s + 0.5, p.lat, 1.3, mcam.position);
-    track.pos(p.s - 60, p.lat, 0.3, tv);
+    spot(p.s + 0.5, p.lat, 1.3, mcam.position);
+    spot(p.s - 60, p.lat, 0.3, tv);
     mcam.lookAt(tv);
     const sh = R.shadowMap.autoUpdate;
     R.shadowMap.autoUpdate = false;
@@ -3657,7 +3743,7 @@ function render(dt) {
       .filter((t) => t.dir > 0 && Math.abs(t.s - p.s) < 45)
       .slice(0, 8 - boxes.length)
       .forEach((t) => boxes.push(tboxOf(t, dt)));
-  for (const t of traffic) if (t.dir > 0 && Math.abs(t.s - p.s) >= 45 && Math.abs(t.s - p.s) < 60) t.lp = track.pos(t.s, t.lat);
+  for (const t of traffic) if (t.dir > 0 && Math.abs(t.s - p.s) >= 45 && Math.abs(t.s - p.s) < 60) t.lp = spot(t.s, t.lat);
   post.render(scene, cam, {
     theme,
     dt,
@@ -3803,7 +3889,7 @@ function renderMenu() {
   renderCar(c);
   if (G.gar) renderGarage();
   const strip = set.mode === 'drag',
-    tk = strip ? 'strip' : set.track,
+    tk = strip ? D.place() : set.track,
     on = THEMES[tk];
   $('menu').style.setProperty('--ac', PREV[tk][1]);
   const cup = cupOn() ? cupNow() : null;
@@ -4348,7 +4434,11 @@ function idling(dt) {
     puff(twp, twv, X.strength, X.size * (0.8 + Math.random() * 0.6));
   }
 }
-const CarSpawnPoint = { s: 130, lane: () => (theme.lanes > 3 ? 2 : 1) };
+const CarSpawnPoint = {
+  get s() {
+    return theme.show || 130;
+  },
+  lane: () => (theme.lanes > 3 ? 2 : 1) };
 function park(id) {
   clearCars();
   G.me = new Actor(id, CarSpawnPoint.s, CarSpawnPoint.lane());
@@ -4630,7 +4720,11 @@ const PREV = {
   touge: ['#08140e', '#5fae6a'],
   gyaku: ['#140910', '#ff4a6a'],
   tropic: ['#05222a', '#3fd0c0'],
+  golden: ['#12202c', '#ff6a45'],
+  split: ['#05080f', '#35b6ff'],
+  tsuzura: ['#1a0c10', '#ff5a3c'],
   strip: ['#1d1420', '#ff9a4a'],
+  flare: ['#04120a', '#2fe070'],
 };
 // the loading screen is a picture of the road ahead: its whole course, start to finish, over the track's colours
 function showLoad(msg = 'Loading', id = set.track) {
@@ -4651,7 +4745,8 @@ function showLoad(msg = 'Loading', id = set.track) {
     y = 0;
   for (let s = 0; s <= t.km * 1000; s += 8) {
     h = 0;
-    for (const [a, l, p] of t.curves) h += a * Math.sin(s / l + p);
+    if (t.course) h = layOut(t.course).h[Math.round(s / DS) % layOut(t.course).n];
+    else for (const [a, l, p] of t.curves) h += a * Math.sin(s / l + p);
     x += Math.sin(h) * 8;
     y -= Math.cos(h) * 8;
     pts.push([x, y]);
@@ -4893,6 +4988,7 @@ const D = createDrag({
   clearTyres,
   drove,
   loadTrack,
+  themes: THEMES,
   laneX,
   track: () => track,
   world: () => world,

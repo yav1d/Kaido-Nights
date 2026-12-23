@@ -378,7 +378,7 @@ body:not(.manual) #tp :is(.up, .down),
   padding: 4px;
 }
 .phone #tracks button {
-  height: 206px;
+  height: 146px;
 }
 .phone #setd {
   width: calc(440px + var(--sr));
@@ -1158,4 +1158,10 @@ body:not(.manual) #tp :is(.up, .down),
 }
 #fullb[hidden] {
   display: none;
+}
+.phone #tracks span {
+  right: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

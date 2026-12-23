@@ -83,6 +83,8 @@ function tuned(car, c) {
   const time = (final) => cleanRun(specsOf({ ...car, gearing: { final, first: 1 } }, c)).et;
   return [1, 0.9, 0.8].map((f) => [time(f), f]).reduce((a, b) => (b[0] < a[0] ? b : a))[1];
 }
+/** Where a car races: up to class B in the tunnel, anything quicker on the open strip. */
+export const stripFor = (cls) => (['A', 'S', 'X'].includes(cls) ? 'strip' : 'flare');
 /** Take off parts this model can no longer have, and return what they cost. */
 export function strip(car, c) {
   let back = 0;

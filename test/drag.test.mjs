@@ -31,6 +31,7 @@ import {
   shiftPay,
   partsValue,
   strip,
+  stripFor,
 } from '../src/drag/lobby.js';
 const pool = CARS,
   electric = CARS.filter((c) => c.eng.ev),
@@ -776,4 +777,8 @@ test('a cup counts points over its races, pays the first three and opens the nex
   assert.ok(out.over && out.place === cupPlace(back.cup) && out.prize === prizes[out.place - 1]);
   assert.ok(unlocked('street') && !unlocked('hill') && !unlocked('hill', { street: 4 }) && unlocked('hill', { street: 3 }));
   assert.ok(!unlocked('kaido', { street: 1 }) && CUPS.every((c) => new Set(c.tracks).size === c.tracks.length));
+});
+
+test('cars up to class B race in the tunnel, quicker ones on the open strip', () => {
+  assert.deepEqual(['D', 'C', 'B', 'A', 'S', 'X'].map(stripFor), ['flare', 'flare', 'flare', 'strip', 'strip', 'strip']);
 });
