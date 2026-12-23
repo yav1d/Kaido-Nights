@@ -505,6 +505,47 @@
         background: #f3f1ee;
         color: #140d0d;
       }
+      /* race: regular or betting, and the stake */
+      #rtype > div {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      #rtype button {
+        flex: 1;
+        height: 42px;
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.09);
+        text-align: center;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 1.05;
+      }
+      #rtype button:not(:disabled, .on):hover {
+        background: rgba(255, 255, 255, 0.18);
+      }
+      #rtype button:disabled {
+        opacity: 0.4;
+      }
+      #rtype .on {
+        background: #f3f1ee;
+        color: #140d0d;
+      }
+      #rtype small {
+        display: block;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .fitted {
+        margin-bottom: 22px;
+        font-size: 19px;
+      }
+      .fitted li {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      }
       #best {
         margin-bottom: 14px;
         font-size: 17px;
@@ -2872,6 +2913,7 @@
           <div id="modes">
             <button data-m="race">Race</button><button data-m="cruise">Cruise</button><button data-m="drag">Drag</button>
           </div>
+          <div id="rtype" hidden></div>
           <p id="best"></p>
           <div class="glow"><button class="cta" id="go">Start</button></div>
         </div>

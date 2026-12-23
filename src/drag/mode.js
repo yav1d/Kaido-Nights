@@ -129,7 +129,9 @@ export function createDrag(X) {
   }
 
   /* ================= lobby ================= */
-  D.openLobby = () => {
+  /** @param at the tab to open on, or nothing for the one last used */
+  D.openLobby = (at) => {
+    if (TABS[at]) tab = at;
     if (garage.pending) {
       // the last race was abandoned: its stake is lost
       const r = garage.settle(false);
@@ -1368,6 +1370,9 @@ export function createDrag(X) {
     g.fillText(set.mph ? 'mph' : 'km/h', x, y + 150);
   }
   /** What the main menu shows of the player's drag career. */
+  // the player's cars, which race mode drives too
+  D.own = () => garage;
+  D.save = save;
   D.wallet = () => ({ cash: garage.cash, level: levelOf(garage.xp).level, wins: garage.wins, losses: garage.losses });
   // for testing by hand and by script
   D.debug = { race: () => race, garage: () => garage, lobby: () => lobby, STEP, TREE, JUICE, DRAG_CAMERA, TUNING, TRACTION };

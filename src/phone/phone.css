@@ -295,10 +295,28 @@ body:not(.manual) #tp :is(.up, .down),
 .phone #modes button {
   height: 52px;
 }
+.phone .fitted {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 24px;
+  margin-bottom: 14px;
+}
+.phone .fitted li {
+  display: block;
+  padding: 3px 0;
+}
+.phone .fitted span,
+.phone .fitted b {
+  display: block;
+  line-height: 1.15;
+}
+.phone #rtype button {
+  height: 50px;
+}
 .phone #best {
   margin-bottom: 10px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.15;
 }
 .phone #go {
   height: 72px;

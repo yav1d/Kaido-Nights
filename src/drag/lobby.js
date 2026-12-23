@@ -140,7 +140,7 @@ export function makeLobby(top, models, n = 4, rnd = Math.random) {
   return out.sort((a, b) => b.pi - a.pi);
 }
 
-/** The player's cars and money in drag mode, kept apart from the main garage. */
+/** The player's cars and money. Race mode drives the same cars; only cruise is open to every car in the game. */
 export class DragGarage {
   constructor(data) {
     Object.assign(this, { cash: 5000, cars: [], active: '', xp: 0, wins: 0, losses: 0, best: {}, pending: null }, data);
@@ -166,6 +166,22 @@ export class DragGarage {
     this.cars.push(c);
     this.active = c.uid;
     return true;
+  }
+  /** Enter a race on the road. The stake is paid at once, so leaving early loses it. */
+  enter(stake) {
+    if (stake > this.cash) return false;
+    this.cash -= stake;
+    return true;
+  }
+  /** Hand over what a race on the road paid, with experience and any bonus for a new level. */
+  earn(cash, xp = 0) {
+    const from = levelOf(this.xp).level;
+    this.xp += xp;
+    const level = levelOf(this.xp).level;
+    let bonus = 0;
+    for (let l = from + 1; l <= level; l++) bonus += l * XP.bonus;
+    this.cash += cash + bonus;
+    return { cash, xp, bonus, level, from };
   }
   /** What the dealer pays: a share of the list price, and of every part on the car. */
   sellPrice(car, list) {

@@ -9,6 +9,8 @@ import { RaceManager, Driver, PHASE, cleanRun } from '../src/drag/race.js';
 import { newCar, specsOf, PART_KEYS, bestPi, classUp, partsFor, partOf, SLEEPERS, RATING } from '../src/drag/cardata.js';
 import { balance, listPrice, partPrices, partsCost, VALUE } from '../src/drag/prices.js';
 import { BAND } from '../src/drag/band.js';
+import { held, makeGrid, roadSpec } from '../src/drag/road.js';
+import { betsFor, missPay, passPay, potPrizes, regularPrizes } from '../src/drag/purse.js';
 import { chance, levelFor, playerTimes, rivalTimes } from '../src/drag/odds.js';
 import { CLASSES, classOf } from '../src/garage/filter.js';
 import {
@@ -686,4 +688,57 @@ test('the color of a rival follows the car, the parts and the driver', () => {
   assert.equal(levelFor(at('munja', 0.5))[1], 'hard');
   assert.ok(chance(playerTimes(S('bison', { parts: { tires: 3, weight: 3 } })), rivalTimes(s, 0.6)) > at('bison', 0.6));
   assert.deepEqual([0, 0.39, 0.4, 0.64, 0.65, 1].map((p) => levelFor(p)[1]), ['hard', 'hard', 'even', 'even', 'easy', 'easy']);
+});
+test('parts bought for the strip work on the road', () => {
+  for (const c of pool) {
+    const std = roadSpec(newCar(c.id), c);
+    assert.ok(std.mass === c.mass && std.grip === c.grip && std.eng.kw === c.eng.kw && std.eng.tq === c.eng.tq, c.id);
+    const full = roadSpec(newCar(c.id, { parts: Object.fromEntries(partsFor(c).map((k) => [k, 3])) }), c);
+    assert.ok(full.eng.kw > c.eng.kw && full.mass < c.mass && full.grip > c.grip, c.id);
+    assert.ok(full.nosStart <= 1 && full.nosPush > std.nosPush && full.shiftT <= std.shiftT && full.shiftT > 0, c.id);
+  }
+  // the gearing set up for the strip stays there
+  const c = spec('bison');
+  assert.deepEqual(roadSpec(newCar('bison', { gearing: { final: 1.25, first: 0.8 } }), c).eng, roadSpec(newCar('bison'), c).eng);
+});
+test('rivals on the road are different models close to the rating of the player', () => {
+  const r = rng(4);
+  for (const c of pool) {
+    const { pi } = S(c.id),
+      g = makeGrid(pi, pool, c.id, 5, r),
+      off = g.map((q) => Math.abs(specsOf(q, held(spec(q.model), q.hold)).pi - pi)).sort((a, b) => a - b);
+    assert.equal(new Set(g.map((q) => q.model)).size, 5);
+    assert.ok(g.every((q) => q.model !== c.id));
+    // only the slowest cars run short of equals
+    assert.ok(off[2] <= (pi < 1150 ? 100 : 60) && off[4] < 230, `${c.id} ${pi} ${off}`);
+  }
+  // a beginner meets more than the same five
+  const seen = new Set();
+  for (let i = 0; i < 12; i++) for (const q of makeGrid(S('kazan').pi, pool, 'kazan', 5, r)) seen.add(q.model);
+  assert.ok(seen.size >= 9, `${seen.size}`);
+});
+test('regular races pay every place, betting races only the first three, out of the stakes on the table', () => {
+  const p = regularPrizes(1500, 7);
+  assert.ok(p.length === 6 && p.every((v, i) => v > 0 && (!i || v < p[i - 1])));
+  assert.ok(regularPrizes(1900, 7)[0] > p[0] && regularPrizes(1500, 8)[0] > p[0]);
+  for (const stake of [50, 700, 12350]) {
+    const b = potPrizes(stake);
+    assert.ok(b[0] > b[1] && b[1] > b[2] && b[2] > stake && b[3] + b[4] + b[5] === 0);
+    assert.ok(Math.abs(b.reduce((a, v) => a + v, 0) - 6 * stake) <= 2);
+  }
+  assert.deepEqual(betsFor(1500, 0), []);
+  assert.ok(betsFor(1500, 5000).every(([, v]) => v > 0 && v <= 5000));
+  // the stake goes when the race starts, and what is won comes on top
+  const g = DragGarage.fresh(['kazan']),
+    had = g.cash;
+  assert.ok(!g.enter(had + 1) && g.enter(400));
+  assert.equal(g.cash, had - 400);
+  const out = g.earn(potPrizes(400)[0], 250);
+  assert.equal(g.cash, had + 800 + out.bonus);
+  assert.ok(out.level === 2 && out.bonus > 0);
+});
+test('cruise pays more for a chain, up to a limit, and little for just passing', () => {
+  assert.ok(missPay(1500, 3, 40) > missPay(1500, 0, 40));
+  assert.equal(missPay(1500, 8, 40), missPay(1500, 30, 40));
+  assert.ok(passPay(1500) < missPay(1500, 0, 40) && missPay(1500, 0, 200) < purseOf(1500) * 0.02);
 });

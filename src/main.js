@@ -28,7 +28,10 @@ import { World } from './world/world.js';
 import { Post } from './engine/post.js';
 import { Sound } from './engine/audio.js';
 import { createDrag } from './drag/mode.js';
-import { newCar, specsOf } from './drag/cardata.js';
+import { newCar, partOf, partsFor, specsOf } from './drag/cardata.js';
+import { makeGrid, roadSpec } from './drag/road.js';
+import { ROAD, betsFor, missPay, passPay, potPrizes, regularPrizes } from './drag/purse.js';
+import { xpFor } from './drag/lobby.js';
 import { driveOf } from './drag/traction.js';
 import { CarLoader } from './garage/loader.js';
 import { createGrid } from './garage/grid.js';
@@ -60,6 +63,8 @@ const set = Object.assign(
     vol: 0.7,
     traffic: 'normal',
     sling: 'space',
+    rtype: 'regular', // or 'bet'
+    rbet: 1, // which of the three stakes
     best: {},
     hud: true,
     mods: {},
@@ -599,6 +604,27 @@ const cache = new Map(),
   imported = [];
 const roster = () => [...CARS, ...imported.map((i) => i.spec)];
 const specOf = (id) => roster().find((c) => c.id === id) || CARS[0];
+/* Race and drag share one garage: the cars the player owns, with their parts and paint. Cruise is open to every car. */
+const owned = () => set.mode !== 'cruise';
+/** The player's own car of this model, the chosen one first; null in cruise, or when they have none. */
+const ownOf = (id) => {
+  if (!owned()) return null;
+  const g = D.own();
+  return g.car.model === id ? g.car : g.cars.find((q) => q.model === id) || null;
+};
+const paintFor = (c, own = ownOf(c.id)) => own?.color || set.color[c.id] || c.color;
+/** Every car that can be chosen in this mode. Two of the same model are told apart by their key. */
+const lineup = () =>
+  owned()
+    ? D.own().cars.map((own) => ({ key: own.uid, own, c: specOf(own.model) }))
+    : roster().map((c) => ({ key: c.id, own: null, c }));
+const chosen = () => (owned() ? D.own().car.uid : set.car);
+/** Settle which car the menu should show in this mode. */
+function menuCar() {
+  if (owned()) set.car = D.own().car.model;
+  else set.car = specOf(set.free || set.car).id;
+  return set.car;
+}
 function getCar(id, lite) {
   const ck = lite ? id + '*' : id;
   if (cache.has(ck)) return cache.get(ck);
@@ -613,7 +639,7 @@ function getCar(id, lite) {
 }
 const buildOpts = (c, lite) => ({
   lite,
-  color: set.color[c.id] || c.color,
+  color: paintFor(c),
   plate: { raijin: '06-66', akuma: '17-86' }[c.id] || '',
 });
 function keepCar(ck, c, g, own) {
@@ -702,7 +728,9 @@ function stageK(c, i) {
 }
 // tire grip: a car can name its slick figure (slick: 1.38), with sport tires halfway there
 const tyreG = (c, i) => c.grip + (c.slick ? (c.slick - c.grip) * [0, 0.5, 1][i] : TYRE[i][1]);
-function tuned(c) {
+function tuned(c, own = ownOf(c.id)) {
+  if (own) return roadSpec(own, c);
+  if (owned()) return c;
   const m = mod(c.id),
     i = m.eng || 0,
     k = stageK(c, i);
@@ -1056,8 +1084,8 @@ function drive(a, th, br, nos, dt, manual) {
   let F =
     a.shift > 0 || cut
       ? 0
-      : (th * e.tq * torque(e, a.rpm / e.red) * (e.ev ? 1 : 0.62 + 0.38 * a.boost) * g[a.gear - 1] * e.fd * 0.88) / c.wheelR;
-  if (nos) F += c.mass * 4.6;
+      : (th * e.tq * torque(e, a.rpm / e.red) * (e.ev ? 1 : 0.62 + 0.38 * a.boost) * g[a.gear - 1] * e.fd * 0.88 * (c.eff || 1)) / c.wheelR;
+  if (nos) F += c.mass * (c.nosPush || 4.6);
   // the calm air behind another car, and the surge on pulling out of it
   if (th > 0) F += c.mass * ((a.tow || 0) * 1.1 + (a.sling > 0 ? 3.4 : 0));
   if (a.rb) F *= 1 + a.rb * 1.6;
@@ -1150,7 +1178,7 @@ function paddle(d) {
 function shiftTo(a, n) {
   if (a.shift > 0 || n < 1 || n > a.spec.eng.gears.length || n === a.gear) return;
   a.gear = n;
-  a.shift = 0.15;
+  a.shift = a.spec.shiftT || 0.15;
   if (a.me) snd.shift();
 }
 
@@ -1611,6 +1639,7 @@ function toMenu() {
   checkBuild();
   D.leave();
   G.state = 'menu';
+  menuCar();
   garage(null);
   clearCars();
   loadTrack(set.track);
@@ -1626,19 +1655,32 @@ function toMenu() {
   prune([set.car, ...loader.cache.keys()]);
   loader.adopt(set.car, cache.get(set.car));
 }
-// a fresh grid: five rivals drawn at random in a race, none in a cruise
-const rivals = () =>
-  set.mode === 'race'
-    ? CARS.map((c) => c.id)
-        .filter((i) => i !== set.car)
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 5)
-    : [];
+/* ---- money on the road: regular races pay every place, betting races the first three, cruise pays for cutting traffic ---- */
+const money = (n) => '$' + Math.round(n).toLocaleString('en-US'),
+  myPi = () => ratingOf(specOf(set.car)),
+  // cruise is open to every car, so what it pays goes by the car the player owns
+  homePi = () => {
+    const c = D.own().car;
+    return ratingOf(specOf(c.model), c);
+  };
+/** The stake for the next race: 0 for a regular one, or when the player cannot cover any. */
+const stakeNow = () => (set.mode === 'race' && set.rtype === 'bet' && betsFor(myPi(), D.own().cash)[set.rbet]?.[1]) || 0;
+const prizesFor = (stake) => (stake ? potPrizes(stake) : regularPrizes(myPi(), THEMES[set.track].km));
+function cruisePay(n) {
+  if (set.mode !== 'cruise') return 0;
+  D.own().earn(n);
+  D.save();
+  G.earned += n;
+  $('mode').textContent = `Cruise, ${money(G.earned)} earned`;
+  return n;
+}
+// a fresh grid: five rivals as quick as the player's car in a race, none in a cruise
+const rivals = () => (set.mode === 'race' ? makeGrid(ratingOf(specOf(set.car)), CARS, set.car) : []);
 const go = () => {
   loader.cancel();
   if (set.mode === 'drag') return D.openLobby();
-  const ids = rivals();
-  busy(() => start(ids), [set.car, ...ids]);
+  const list = rivals();
+  busy(() => start(list), [set.car, ...list.map((q) => q.model)]);
 };
 function start(pick = rivals()) {
   $('stale').hidden = true;
@@ -1650,8 +1692,8 @@ function start(pick = rivals()) {
   const n = theme.lanes,
     race = set.mode === 'race',
     // a rival whose bodywork could not be read is left off the grid
-    ids = race ? pick.filter((i) => CARS.some((c) => c.id === i)) : [];
-  prune([set.car, ...ids.map((i) => i + '*')]);
+    list = race ? pick.filter((q) => CARS.some((c) => c.id === q.model)) : [];
+  prune([set.car, ...list.map((q) => q.model + '*')]);
   drove(set.car);
   G.me = new Actor(set.car, 40, theme.two ? 0 : 1);
   G.me.me = true;
@@ -1661,9 +1703,12 @@ function start(pick = rivals()) {
     const slots = [];
     for (let r = 0; r < 3; r++) for (let l = 0; l < n; l++) slots.push([40 + r * 11, l]);
     const free = slots.filter(([s, l]) => !(s === 40 && l === G.me.lane));
-    ids.forEach((id, i) => {
+    list.forEach((car, i) => {
       const [s, l] = free[i + (n > 3 ? 0 : 0)];
-      const a = new Actor(id, s, l, true);
+      const a = new Actor(car.model, s, l, true);
+      a.spec = roadSpec(car, a.spec);
+      a.mass = a.spec.mass;
+      a.style = corner(a.spec);
       a.skill = [1.0, 0.975, 0.95, 0.925, 0.9][i];
       a.think = Math.random() * 0.3;
       a.react = 0.15 + Math.random() * 0.45;
@@ -1671,13 +1716,22 @@ function start(pick = rivals()) {
     });
   }
   for (const a of G.cars) a.prog = 0;
+  // the stake is on the table from here: leaving or restarting does not bring it back
+  G.stake = race ? stakeNow() : 0;
+  G.prizes = race ? prizesFor(G.stake) : [];
+  G.earned = 0;
+  G.homePi = homePi();
+  if (G.stake) {
+    D.own().enter(G.stake);
+    D.save();
+  }
   initTraffic(G.me.s + (race ? 110 : 40));
   G.all = [...G.cars, ...traffic];
   Object.assign(G, {
     state: 'count',
     t: 0,
     count: race ? 3.99 : 1.5,
-    nos: 0.4,
+    nos: G.me.spec.nosStart || 0.4,
     score: 0,
     combo: 0,
     comboT: 0,
@@ -1698,7 +1752,7 @@ function start(pick = rivals()) {
   camS.init = false;
   post.has = false;
   setUI('hud');
-  $('mode').textContent = race ? '' : 'Free cruise';
+  $('mode').textContent = race ? '' : 'Cruise, cut traffic for cash';
   lastBeep = 9;
 }
 let lastBeep = 9;
@@ -1710,6 +1764,7 @@ function oncomingPass(o, al) {
     (theme.two || theme.wrong ? lerp(0.05, 0.022, smooth(2.8, 10, al)) : lerp(0.026, 0.01, smooth(8, 19, al))) *
     clamp(p.v / 50, 0.35, 1.25);
   oncomingTally(Math.min(1 - G.nos, k), k);
+  if (set.mode === 'cruise') cruisePay(passPay(G.homePi));
   G.score += Math.round(k * 400);
   snd.burst(520, 0.8, al < 10 ? 0.12 : 0.05, 0.28, 'bandpass', 200);
 }
@@ -1721,7 +1776,8 @@ function oncomingTally(add) {
   G.opAll++;
 }
 function near(o, dl) {
-  const k = 1 + Math.min(9, G.combo);
+  const k = 1 + Math.min(9, G.combo),
+    paid = set.mode === 'cruise' ? cruisePay(missPay(G.homePi, G.combo, G.me.v)) : 0;
   G.combo++;
   G.comboT = 3.2;
   G.near++;
@@ -1731,7 +1787,7 @@ function near(o, dl) {
   if (o.dir === -1) oncomingTally(Math.min(1 - G.nos, 0.135));
   else G.nos = Math.min(1, G.nos + 0.09);
   snd.pass();
-  toast((o.dir === -1 ? 'Oncoming near miss +' : 'Near miss +') + p, G.combo > 1 ? '×' + G.combo : '');
+  toast((o.dir === -1 ? 'Oncoming near miss +' : 'Near miss +') + (paid ? money(paid) : p), G.combo > 1 ? '×' + G.combo : '');
 }
 function hit(k, o, side) {
   G.shake = Math.min(1.4, G.shake + k * 0.9);
@@ -2351,13 +2407,14 @@ function camera(dt) {
   }
   camS.fov = damp(
     camS.fov,
-    (c === 2 ? 70 : c === 3 ? 64 : 54) + clamp(v / 90) * 15 + (p.nosOn ? 7 : 0) + (p.sling > 0 ? 5 : 0) - (p.tow || 0) * 2,
+    (c === 2 ? 70 : c === 3 ? 64 : PHONE ? 50 : 54) + clamp(v / 90) * (PHONE && c < 2 ? 9 : 15) + (p.nosOn ? 7 : 0) + (p.sling > 0 ? 5 : 0) - (p.tow || 0) * 2,
     4,
     dt,
   );
   if (c < 2) {
-    const D = [5.6, 8.2][c] + p.hl * 0.35,
-      H = [1.72, 2.5][c];
+    // a phone's picture is small: sit closer to the car, and widen the view less with speed
+    const D = (PHONE ? [4.2, 6.2] : [5.6, 8.2])[c] + p.hl * 0.35,
+      H = (PHONE ? [1.5, 2.1] : [1.72, 2.5])[c];
     camS.lat = damp(camS.lat, p.lat, 6.5, dt);
     camS.d = damp(camS.d, D + clamp(p.acc, -9, 12) * 0.045 + (p.nosOn ? 0.5 : 0), 4, dt);
     const dir = back ? -1 : 1;
@@ -3663,7 +3720,7 @@ function renderMenu() {
   $('cname').textContent = c.name;
   $('ctag').textContent = c.tag;
   $('stats').innerHTML = statRows(c);
-  $('garc').textContent = `(${roster().length})`;
+  $('garc').textContent = `(${lineup().length})`;
   renderCar(c);
   if (G.gar) renderGarage();
   const strip = set.mode === 'drag',
@@ -3684,15 +3741,35 @@ function renderMenu() {
     )
     .join('');
   document.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === set.mode));
+  roadMenu();
   const bt = set.best[set.track];
   $('best').textContent =
     set.mode === 'race'
-      ? bt
-        ? 'Best time ' + fmt(bt)
-        : `${THEMES[set.track].km} km, six cars`
+      ? prizeLine(bt)
       : set.mode === 'drag'
         ? 'Race for cash, XP or pink slips.'
-        : 'No finish line. Chain near misses.';
+        : 'Cash for cutting traffic. Chain it for more.';
+}
+/** Race only: regular or betting, and how much to bet. */
+function roadMenu() {
+  const el = $('rtype');
+  el.hidden = set.mode !== 'race';
+  if (el.hidden) return;
+  const bets = betsFor(myPi(), D.own().cash),
+    stake = stakeNow(),
+    on = (q) => (q ? 'on' : '');
+  el.innerHTML =
+    `<div><button data-rt="regular" class="${on(!stake)}">Regular</button><button data-rt="bet" class="${on(stake)}" ${bets.length ? '' : 'disabled'}>Betting</button></div>` +
+    (stake
+      ? `<div>${bets.map(([n, v], i) => `<button data-rb="${i}" class="${on(i === set.rbet)}">${n}<small>${money(v)}</small></button>`).join('')}</div>`
+      : '');
+}
+function prizeLine(best) {
+  const stake = stakeNow(),
+    p = prizesFor(stake);
+  return stake
+    ? `Win ${money(p[0] - stake)}, ${money(p[1] - stake)} or ${money(p[2] - stake)}. 4th and below lose.`
+    : `1st pays ${money(p[0])}, last ${money(p[5])}.${best ? ' Best ' + fmt(best) : ''}`;
 }
 /** The card about the car on show, the class filter beside its name, and the player's money. */
 function renderCar(c) {
@@ -3700,7 +3777,10 @@ function renderCar(c) {
     k = classOf(pi),
     col = CLASSES.find((q) => q[0] === k)[2],
     n = {};
-  for (const q of roster()) n[classOf(ratingOf(q))] = (n[classOf(ratingOf(q))] || 0) + 1;
+  for (const q of lineup()) {
+    const j = classOf(ratingOf(q.c, q.own));
+    n[j] = (n[j] || 0) + 1;
+  }
   // a car from another class was chosen some other way: the filter no longer holds
   if (G.cls && G.cls !== k) G.cls = '';
   $('tname').textContent = c.name;
@@ -3806,10 +3886,20 @@ function renderGarage() {
     .join('');
   $('pl').hidden = t !== 'plate';
   $('gb').hidden = t === 'plate';
-  $('greset').hidden = t === 'cars' || t === 'plate' || !(set.mods[c.id] || set.color[c.id]);
+  $('greset').hidden = t === 'cars' || t === 'plate' || !(set.mods[c.id] || set.color[c.id] || ownOf(c.id)?.color);
   const top = $('gb').scrollTop;
   let h = '';
-  if (t === 'cars') {
+  if (t === 'cars' && owned())
+    h =
+      '<p class="tip">These are the cars you own. Race and Drag share them, with every part you fit.</p><div class="cars">' +
+      lineup()
+        .map(
+          ({ key, own, c: k }) =>
+            `<button data-c="${key}" class="${key === chosen() ? 'on' : ''}"><em style="background:${paintFor(k, own)}"></em><b>${esc(k.name)}</b><span>${Math.round(tuned(k, own).eng.kw * 1.341)} hp, ${ratingOf(k, own)}</span></button>`,
+        )
+        .join('') +
+      '<button data-shop="dealer"><b>Buy a car</b><span>At the dealer</span></button></div>';
+  else if (t === 'cars') {
     const card = (k) =>
         `<button data-c="${esc(k.id)}" class="${k.id === set.car ? 'on' : ''}"><em style="background:${set.color[k.id] || k.color || '#888'}"></em><b>${esc(k.name)}</b><span>${Math.round(tuned(k).eng.kw * 1.341)} hp</span></button>`,
       own = roster().filter((k) => isImp(k.id)),
@@ -3832,7 +3922,7 @@ function renderGarage() {
   }
   if (t === 'paint')
     h =
-      dots('Color', 'paint', c.colors || [], set.color[c.id] || c.color, c.color, 1) +
+      dots('Color', 'paint', c.colors || [], paintFor(c), c.color, 1) +
       picks(
         'Finish',
         'fin',
@@ -3923,7 +4013,18 @@ function renderGarage() {
       dots('Stitching', 'thread', THREADC, m.thread || s0[1], s0[1], 1) +
       (k.lum ? dots('Ambient light', 'lum', LUMC, m.lum || s0[2], s0[2], 1) : '');
   }
-  if (t === 'tune')
+  if (t === 'tune' && owned()) {
+    const own = ownOf(c.id);
+    h =
+      '<p class="tip">Parts work in both Race and Drag. On the road a bigger nitrous kit starts fuller and pushes harder.</p><ul class="fitted">' +
+      partsFor(base)
+        .map((k) => {
+          const p = partOf(base, k);
+          return `<li><span>${p.name}</span><b>${p.levels[own.parts[k] || 0].name}</b></li>`;
+        })
+        .join('') +
+      '</ul><button class="cta" data-shop="parts">Buy parts</button>';
+  } else if (t === 'tune')
     h =
       picks(
         c.eng.ev ? 'Motors' : 'Engine',
@@ -3967,7 +4068,11 @@ function edit(k, v) {
     a = cache.get(id);
   // a car still on its way to the turntable picks the change up when it is put together
   if (k === 'paint') {
-    set.color[id] = v;
+    const own = ownOf(id);
+    if (own) {
+      own.color = v;
+      D.save();
+    } else set.color[id] = v;
     tint(id, v);
   } else {
     const m = (set.mods[id] = { ...mod(id) });
@@ -3997,6 +4102,11 @@ function stock() {
     c = specOf(id);
   delete set.mods[id];
   delete set.color[id];
+  const own = ownOf(id);
+  if (own) {
+    own.color = '';
+    D.save();
+  }
   tint(id, c.color);
   refit(cache.get(id), c);
   save();
@@ -4110,7 +4220,7 @@ function park(id) {
   if (!G.me.u.imported) {
     // plates and colours may have changed since a neighbour was built
     const c = specOf(id);
-    tint(id, set.color[id] || c.color);
+    tint(id, paintFor(c));
     dress(G.me.u, c);
     outfit(G.me.u, c);
   }
@@ -4176,13 +4286,18 @@ function prune(keep) {
 }
 /** The cars in the order the garage lists them: what left and right step through. */
 function browse() {
-  const k = (c) => (isImp(c.id) ? 'own' : c.cat),
-    l = [...Object.keys(CATS), 'own'].flatMap((q) => roster().filter((c) => k(c) === q)),
-    f = G.gar ? (G.cat ? l.filter((c) => k(c) === G.cat) : l) : G.cls ? l.filter((c) => classOf(ratingOf(c)) === G.cls) : l;
-  return (f.some((c) => c.id === set.car) ? f : l).map((c) => c.id);
+  const k = (q) => (isImp(q.c.id) ? 'own' : q.c.cat),
+    all = lineup(),
+    l = owned() ? all : [...Object.keys(CATS), 'own'].flatMap((t) => all.filter((q) => k(q) === t)),
+    f = G.gar
+      ? G.cat && !owned()
+        ? l.filter((q) => k(q) === G.cat)
+        : l
+      : G.cls
+        ? l.filter((q) => classOf(ratingOf(q.c, q.own)) === G.cls)
+        : l;
+  return f.some((q) => q.key === chosen()) ? f : l;
 }
-// the first car of a list, in the order the garage shows them
-const browseIn = (l) => Object.keys(CATS).flatMap((q) => l.filter((c) => c.cat === q))[0]?.id ?? l[0].id;
 const loader = new CarLoader({
   read: async (id) => {
     if ((await needScans(scansOf([id]))).length) throw Error('no bodywork');
@@ -4196,7 +4311,7 @@ const loader = new CarLoader({
   },
   free: (id) => release(id),
   // a phone has little memory to spare: only the car on show is kept there
-  order: PHONE ? () => [] : browse,
+  order: PHONE ? () => [] : () => [...new Set(browse().map((q) => q.c.id))],
   idle: () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 600 }) : setTimeout(r, 120))),
   onState: (s, id) => {
     const on = s === 'waiting' || s === 'loading';
@@ -4208,24 +4323,32 @@ const loader = new CarLoader({
     $('tload').classList.toggle('on', on);
     if (s === 'failed') {
       set.car = loader.shown;
+      if (owned()) D.own().choose(ownOf(set.car)?.uid);
+      else set.free = set.car;
       save();
       renderMenu();
     }
   },
 });
 /** Choose a car. Its name and figures change at once; the car itself follows as soon as it is ready. */
-function pick(id) {
-  set.car = id;
+function pick(key) {
+  if (owned()) {
+    D.own().choose(key);
+    D.save();
+  } else set.free = key;
+  const id = menuCar();
   save();
   renderMenu();
   if (G.gar === 'cars')
     setTimeout(() => document.querySelector('.cars .on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
-  loader.select(id);
+  bring(id);
 }
+// the same model again, in other paint or with other parts, only has to be put down afresh
+const bring = (id) => (loader.want === id && loader.shown === id ? park(id) : loader.select(id));
 const turn = (d) => {
-  const o = browse(),
+  const o = browse().map((q) => q.key),
     n = o.length;
-  pick(o[(o.indexOf(set.car) + d + n) % n]);
+  pick(o[(o.indexOf(chosen()) + d + n) % n]);
 };
 /* ---- every car at a glance ---- */
 const drove = (id) => {
@@ -4234,7 +4357,8 @@ const drove = (id) => {
 };
 const PI = new Map();
 /** The performance rating drag mode uses, for the car as it stands in the garage. */
-function ratingOf(c) {
+function ratingOf(c, own = ownOf(c.id)) {
+  if (own) return specsOf(own, c).pi;
   const t = tuned(c),
     k = [c.id, t.eng.kw, t.grip].join();
   if (!PI.has(k)) {
@@ -4253,19 +4377,19 @@ const grid = createGrid($('all'), {
   phone: PHONE,
 });
 const allCars = () =>
-  roster().map((c) => ({
-    key: c.id,
+  lineup().map(({ key, own, c }) => ({
+    key,
     id: c.id,
     name: c.name,
     tag: c.tag,
-    pi: ratingOf(c),
+    pi: ratingOf(c, own),
     cat: isImp(c.id) ? 'own' : c.cat,
-    sub: `${Math.round(tuned(c).eng.kw * 1.341)} hp, ${driveOf(c)}`,
+    sub: `${Math.round(tuned(c, own).eng.kw * 1.341)} hp, ${driveOf(c)}`,
     used: set.used[c.id] || 0,
   }));
 const openGrid = () => {
   if (isImp(set.car) && G.me.id === set.car) shots[set.car] ??= portrait(G.me.o);
-  grid.show(allCars(), { title: 'All cars', current: set.car, onPick: (q) => pick(q.id) });
+  grid.show(allCars(), { title: owned() ? 'Your cars' : 'All cars', current: chosen(), onPick: (q) => pick(q.key) });
 };
 /** A small picture of a car from the front corner, on nothing. */
 function portrait(o, W = 284, H = 150, S = 3) {
@@ -4510,7 +4634,7 @@ function showLoad(msg = 'Loading', id = set.track) {
   g.fillStyle = sh;
   g.fillRect(0, 0, W * 0.45, H);
 }
-function busy(fn, ids = [set.car], id = set.track) {
+function busy(fn, ids = [menuCar()], id = set.track) {
   showLoad('Loading', id);
   $('load').hidden = false;
   setTimeout(async () => {
@@ -4527,6 +4651,7 @@ function results() {
   G.state = 'results';
   const p = G.me,
     race = set.mode === 'race';
+  let pay = null;
   if (race) {
     const b = set.best[set.track];
     if (!b || p.fin < b) set.best[set.track] = p.fin;
@@ -4535,6 +4660,13 @@ function results() {
   const rest = G.cars.filter((a) => !a.fin).sort((a, b) => b.s - a.s),
     all = [...(G.done || []), ...rest],
     pl = all.indexOf(p) + 1;
+  if (race) {
+    const won = pl === 1;
+    pay = D.own().earn(G.prizes[pl - 1] || 0, Math.round(xpFor(true, { finished: true, perfect: 0, top: myPi() }) * ROAD.xp[pl - 1]));
+    D.save();
+    // money on the table is only a gain once the stake is back
+    pay.net = pay.cash - G.stake;
+  }
   $('rt').textContent = race ? (pl === 1 ? 'You won' : 'You finished ' + ord(pl)) : 'Cruise over';
   $('rl').innerHTML = race
     ? all
@@ -4545,14 +4677,21 @@ function results() {
         .join('')
     : '';
   $('rs').innerHTML = [
+    ...(race
+      ? [
+          [G.stake ? (pay.net > 0 ? 'Bet won' : 'Bet lost') : 'Prize', (pay.net < 0 ? '−' : '+') + money(Math.abs(pay.net))],
+          [pay.bonus ? `XP, and ${money(pay.bonus)} for level ${pay.level}` : 'XP', '+' + pay.xp],
+        ]
+      : [['Earned', '+' + money(G.earned)]]),
     ['Top speed', spd(G.top) + ' ' + unit()],
     ['Near misses', G.near],
     ['Oncoming cars passed', G.opAll],
     ['Contacts', G.hits],
-    ['Score', Math.round(G.score).toLocaleString()],
+    ...(race ? [] : [['Score', Math.round(G.score).toLocaleString()]]),
   ]
     .map((r) => `<li><span>${r[0]}</span><b>${r[1]}</b></li>`)
     .join('');
+  $('again').textContent = stakeNow() ? `Go again for ${money(stakeNow())}` : 'Go again';
   setUI('results');
   quiet();
 }
@@ -4560,7 +4699,11 @@ function pause(on) {
   if (on && (G.state === 'race' || G.state === 'count' || G.state === 'drag')) {
     G.prev = G.state;
     $('restart').hidden = G.state === 'drag';
-    $('plose').hidden = G.state !== 'drag';
+    $('plose').hidden = G.state !== 'drag' && !G.stake;
+    $('plose').textContent =
+      G.state === 'drag'
+        ? 'Leaving now counts as a loss, and you lose the stake.'
+        : `Leaving or restarting loses your ${money(G.stake || 0)} stake.`;
     G.state = 'pause';
     opts();
     setUI('pause');
@@ -4701,6 +4844,8 @@ async function onFile(f) {
     const id = await addGlb(await f.arrayBuffer(), f.name);
     m.textContent = '';
     setUI('menu');
+    // the player's own models are for cruise
+    set.mode = 'cruise';
     pick(id);
   } catch (e) {
     m.textContent = 'That model could not be read: ' + e.message;
@@ -4887,9 +5032,18 @@ document.addEventListener('click', async (e) => {
     busy(toMenu);
   } else if (d.m) {
     set.mode = d.m;
+    G.cls = '';
+    const id = menuCar();
     save();
     renderMenu();
-  } else if (d.g) garage(d.g);
+    bring(id);
+  } else if (d.rt || d.rb) {
+    if (d.rt) set.rtype = d.rt;
+    else set.rbet = +d.rb;
+    save();
+    renderMenu();
+  } else if (d.shop) D.openLobby(d.shop);
+  else if (d.g) garage(d.g);
   else if (d.f !== undefined) {
     G.cat = d.f;
     renderGarage();
@@ -4940,8 +5094,9 @@ $('tcls').addEventListener('change', (e) => {
   e.target.blur();
   const o = browse();
   if (G.cls && classOf(ratingOf(specOf(set.car))) !== G.cls) {
-    const l = roster().filter((c) => classOf(ratingOf(c)) === G.cls);
-    if (l.length) pick(browseIn(l));
+    const l = lineup().filter((q) => classOf(ratingOf(q.c, q.own)) === G.cls),
+      first = Object.keys(CATS).flatMap((k) => l.filter((q) => q.c.cat === k))[0] || l[0];
+    if (first) pick(first.key);
   } else if (o.length) renderMenu();
 });
 $('lobby').addEventListener('input', D.input);
@@ -5015,7 +5170,9 @@ if (PHONE) {
     for (const r of await dbo('readonly', (s) => s.getAll())) await addGlb(r.buf, r.name, r).catch(() => {});
   } catch {}
   if (!THEMES[set.track]) set.track = 'sunset';
-  set.car = specOf(set.car).id;
+  // the car last driven before race mode had a garage of its own is the one cruise remembers
+  set.free ??= set.car;
+  menuCar();
   showLoad('Building cars');
   await ready([set.car]);
   toMenu();
