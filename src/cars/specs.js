@@ -2187,9 +2187,10 @@ export const CARS = [
     deck: 4.0,
     door: [1.9, 3],
     qw: [2, 3.15, 0.8],
+    // out of the sills, just ahead of the rear wheels: across, up, along
     exhaust: [
-      [-0.9, 0.2],
-      [0.9, 0.2],
+      [-0.94, 0.17, 0.62],
+      [0.94, 0.17, 0.62],
     ],
     badge: 'V10',
     eng: { kw: 477, tq: 814, red: 6400, idle: 750, gears: [2.26, 1.58, 1.19, 1, 0.77, 0.63], fd: 3.55, turbo: 0, cyl: 10 },

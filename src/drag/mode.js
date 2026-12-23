@@ -976,8 +976,7 @@ export function createDrag(X) {
       }
       if (e.type === 'shift') {
         snd.shift();
-        if (model(mine.model).eng.turbo) snd.blowoff();
-        if (dress[0].event(e)) backfire();
+        if (dress[0].event(e)) snd.bang();
         if (e.q === 'perfect') flashAt = performance.now();
         msg(
           {
@@ -1004,13 +1003,8 @@ export function createDrag(X) {
       }
     }
   }
-  // a pop from the pipe and two crackles behind it
   const ready = () =>
     mine.me.ev ? 'Hold gas and keep the power in the green. One gear, one chance' : 'Hold gas and keep the needle in the green';
-  function backfire() {
-    snd.burst(150, 0.8, 0.42, 0.11, 'lowpass');
-    for (const t of [45, 95]) setTimeout(() => snd.burst(700 + Math.random() * 900, 1.4, 0.16, 0.05), t);
-  }
   const pv = new V3(),
     vv = new V3();
   // smoke seeps out of an engine being held on the limiter, and pours out of a blown one

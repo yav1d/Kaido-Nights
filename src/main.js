@@ -1150,13 +1150,7 @@ function drive(a, th, br, nos, dt, manual) {
   const slip = !e.ev && a.v < 14 && a.gear === 1 ? e.red * (0.16 + 0.4 * th) * (1 - a.v / 14) : 0;
   const tr = clamp(Math.max(rp, slip, e.idle), e.idle, e.red * 1.01);
   a.rpm = damp(a.rpm, tr + (tr > e.red * 0.99 ? (Math.random() - 0.5) * 300 : 0), a.shift > 0 ? 14 : 26, dt);
-  const ob = a.boost;
   a.boost = damp(a.boost, th > 0.2 && a.shift <= 0 ? smooth(0.2, 0.5, a.rpm / e.red) * th : 0, th > 0.2 ? 3.2 : 9, dt);
-  if (a.me && !e.ev && ob > 0.55 && th < 0.2 && !a.bo) {
-    a.bo = 1;
-    snd.blowoff();
-  }
-  if (th > 0.5) a.bo = 0;
   const cut = rp > e.red * 1.005;
   let F =
     a.shift > 0 || cut
@@ -1262,12 +1256,9 @@ function paddle(d) {
 }
 function shiftTo(a, n) {
   if (a.shift > 0 || n < 1 || n > a.spec.eng.gears.length || n === a.gear) return;
-  const up = n > a.gear;
   a.gear = n;
   a.shift = a.spec.shiftT || 0.15;
-  if (!a.me) return;
-  snd.shift();
-  if (up && a.boost > 0.55 && !a.spec.eng.ev) snd.blowoff(true);
+  if (a.me) snd.shift();
 }
 
 /* ================= traffic ================= */
@@ -3742,7 +3733,8 @@ function render(dt) {
     f.visible = !!(p.nosOn && e && !p.u.imported && G.state !== 'drag');
     if (f.visible) {
       if (f.parent !== p.g) p.g.add(f);
-      f.position.set(e[0], e[1], p.hl - 0.02);
+      f.position.set(e[0], e[1], e[2] ?? p.hl - 0.02);
+      f.rotation.y = e[2] === undefined ? 0 : (Math.sign(e[0]) * Math.PI) / 2;
       const k = 0.7 + Math.random() * 0.6;
       f.scale.set(1, 1, k);
     }
@@ -3888,6 +3880,10 @@ function besides(p) {
   return (
     best && {
       spec: best.spec,
+      cls: builtIn(best.spec.id),
+      boost: best.spec.eng.turbo ? best.boost || 0 : 0,
+      v: best.v,
+      cut: best.shift > 0 && !best.spec.eng.ev ? 1 : 0,
       rpm: best.rpm || best.spec.eng.idle || 0,
       load: best.brake > 0.1 ? 0 : (best.load ?? 0.7),
       d: Math.hypot(best.s - p.s, best.lat - p.lat),
@@ -4556,6 +4552,7 @@ function blip() {
 }
 /** A parked car with an engine breathes: thin smoke from each tailpipe, more of it while it revs. */
 let puffT = 0;
+const UP = new THREE.Vector3(0, 1, 0);
 function idling(dt) {
   const p = G.me,
     X = SHOWROOM.exhaust,
@@ -4566,13 +4563,15 @@ function idling(dt) {
   p.g.getWorldQuaternion(tq);
   for (; puffT >= 1; puffT--) {
     const e = ex[(Math.random() * ex.length) | 0];
-    p.g.localToWorld(twp.set(e[0], e[1], p.hl + 0.02));
+    p.g.localToWorld(twp.set(e[0], e[1], e[2] ?? p.hl + 0.02));
     twv
       .set(
         (Math.random() - 0.5) * 0.25,
         X.rise + Math.random() * 0.12,
         X.speed * (0.7 + Math.random() * 0.6) * (revT >= 0 ? 2.4 : 1),
       )
+      // a side pipe blows sideways
+      .applyAxisAngle(UP, e[2] === undefined ? 0 : (Math.sign(e[0]) * Math.PI) / 2)
       .applyQuaternion(tq);
     puff(twp, twv, X.strength, X.size * (0.8 + Math.random() * 0.6));
   }

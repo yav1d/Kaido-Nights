@@ -1,108 +1,67 @@
-import { clamp, smooth } from './util.js';
-import { RATE, anchors, blend, crackOf, gurgleOf, loopOf, popOf, voiceOf } from './voice.js';
+import { clamp } from './util.js';
+import { synth } from './synth.js';
+import { spaceOf, voiceOf } from './voice.js';
 
-/** The loops of one car, made one at a time so that no frame has to wait for them all. */
-const KEEP = 8;
-class Loops {
-  constructor() {
-    this.made = new Map();
-  }
-  /** Calls back with the loops of this voice, at once if it has them. `few` is for a car heard from outside. */
-  get(ac, v, few, done) {
-    const key = [v.kind, v.id, v.turbo, few].join(),
-      had = this.made.get(key);
-    if (had) {
-      this.made.delete(key);
-      this.made.set(key, had);
-      if (had.ready) done(had);
-      else had.wait.push(done);
-      return;
-    }
-    const on = anchors(v, few ? 3 : 4),
-      jobs = on.map((rpm) => [1, rpm]).concat(few ? [] : anchors(v, 3).map((rpm) => [0, rpm])),
-      set = { v, on: [], off: [], pops: [], cracks: [], gurgle: null, ready: false, wait: [done] };
-    this.made.set(key, set);
-    if (this.made.size > KEEP) this.made.delete(this.made.keys().next().value);
-    const buf = (d) => {
-      const b = ac.createBuffer(1, d.length, RATE);
-      b.getChannelData(0).set(d);
-      return b;
-    };
-    const next = () => {
-      const j = jobs.shift();
-      if (j) {
-        const l = loopOf(v, j[1], j[0]);
-        (j[0] ? set.on : set.off).push({ b: buf(l.data), rpm: l.rpm });
-        setTimeout(next);
-        return;
-      }
-      if (!few && v.pop) for (let i = 0; i < 3; i++) set.pops.push(buf(popOf(v, i)));
-      if (!few && v.crack) for (let i = 0; i < 4; i++) set.cracks.push(buf(crackOf(v, i)));
-      if (!few && v.gurgle) set.gurgle = buf(gurgleOf(v));
-      set.ready = true;
-      for (const f of set.wait.splice(0)) f(set);
-    };
-    setTimeout(next);
-  }
-}
-/** The loops of one car, playing in step: which are heard follows the engine speed and the throttle. */
-class Player {
-  constructor(ac, set, out) {
-    this.set = set;
-    this.v = set.v;
+/** Runs synth.js on the audio thread. It works at half the rate of the output, which nothing in an engine can tell, and
+    fills in the samples between. */
+const WORKLET = `const synth=${synth};
+registerProcessor('kaido-engine',class extends AudioWorkletProcessor{
+constructor(o){super();this.e=synth(sampleRate/2,o.processorOptions.v);this.h=new Float32Array(64);this.p=0;this.live=true;
+this.port.onmessage=m=>{if(m.data.end)this.live=false;else Object.assign(this.e.to,m.data)}}
+process(_,[[d]]){if(this.h.length!==d.length/2)this.h=new Float32Array(d.length/2);const h=this.e.run(this.h);let p=this.p;
+for(let i=0;i<h.length;i++){d[2*i]=(p+h[i])/2;d[2*i+1]=p=h[i]}this.p=p;return this.live}});`;
+
+/** One engine that can be heard, with its pipework and the street around it. */
+class Motor {
+  constructor(ac, v, out, worklet) {
+    this.v = v;
+    this.ac = ac;
     this.g = ac.createGain();
-    this.g.gain.value = 0;
+    this.g.gain.value = 0.5;
     this.lp = ac.createBiquadFilter();
     this.lp.type = 'lowpass';
-    this.lp.Q.value = 0.6;
-    this.lp.frequency.value = 9000;
+    this.lp.Q.value = 0.5;
+    this.lp.frequency.value = 16000;
+    const space = ac.createConvolver(),
+      ir = spaceOf(v, ac.sampleRate),
+      b = ac.createBuffer(2, ir[0].length, ac.sampleRate);
+    ir.forEach((d, i) => b.getChannelData(i).set(d));
+    space.normalize = false;
+    space.buffer = b;
+    if (worklet) {
+      this.node = new AudioWorkletNode(ac, 'kaido-engine', {
+        numberOfInputs: 0,
+        outputChannelCount: [1],
+        processorOptions: { v },
+      });
+      this.send = (o) => this.node.port.postMessage(o);
+    } else {
+      // browsers without audio worklets run it between frames
+      const e = synth(ac.sampleRate, v);
+      this.node = ac.createScriptProcessor(1024, 0, 1);
+      this.node.onaudioprocess = (q) => e.run(q.outputBuffer.getChannelData(0));
+      this.send = (o) => Object.assign(e.to, o);
+    }
+    this.node.connect(space);
+    space.connect(this.lp);
     this.lp.connect(this.g);
     this.g.connect(out);
-    const t = ac.currentTime + 0.02,
-      play = (l) => {
-        const s = ac.createBufferSource(),
-          g = ac.createGain();
-        s.buffer = l.b;
-        s.loop = true;
-        g.gain.value = 0;
-        s.connect(g);
-        g.connect(this.lp);
-        s.start(t);
-        return { s, g, rpm: l.rpm };
-      };
-    this.on = set.on.map(play);
-    this.off = set.off.map(play);
-    this.gurgle = set.gurgle && play({ b: set.gurgle });
   }
-  tune(to, rpm, gas) {
-    for (const [list, k] of [
-      [this.on, this.off.length ? Math.sin((gas * Math.PI) / 2) : 0.45 + 0.55 * gas],
-      [this.off, 0.75 * Math.cos((gas * Math.PI) / 2)],
-    ]) {
-      if (!list.length) continue;
-      const w = blend(
-        list.map((l) => l.rpm),
-        rpm,
-      );
-      list.forEach((l, i) => {
-        to(l.s.playbackRate, Math.max(0.05, rpm / l.rpm), 0.018);
-        to(l.g.gain, w[i] * k, 0.03);
-      });
-    }
-  }
-  stop(ac) {
-    this.g.gain.setTargetAtTime(0, ac.currentTime, 0.04);
-    for (const l of [...this.on, ...this.off, ...(this.gurgle ? [this.gurgle] : [])]) l.s.stop(ac.currentTime + 0.3);
-    setTimeout(() => this.g.disconnect(), 500);
+  stop() {
+    this.send({ on: 0 });
+    setTimeout(() => {
+      this.send({ end: 1 });
+      this.node.onaudioprocess = null;
+      this.node.disconnect();
+      this.g.disconnect();
+    }, 400);
   }
 }
-// Fully synthesised: see voice.js for how an engine gets its voice.
+// Fully synthesised: voice.js says how a car is built, synth.js runs its engine.
 export class Sound {
   constructor() {
     this.vol = 0.7;
-    this.loops = new Loops();
-    this.was = 0;
-    this.popped = 0;
+    this.kick = 0;
   }
   start() {
     if (this.ac) {
@@ -125,43 +84,17 @@ export class Sound {
       this.road = this.loopN('lowpass', 160, 0.4);
       this.skid = this.loopN('bandpass', 950, 6);
       this.skid2 = this.loopN('bandpass', 1500, 9);
-      this.air = this.loopN('bandpass', 2600, 1.2); // what a turbo or an open intake breathes
       this.nos = this.loopN('highpass', 2600, 0.4);
-      this.turbo = ac.createOscillator();
-      this.turbo.type = 'sine';
-      this.tg = ac.createGain();
-      this.tg.gain.value = 0;
-      this.turbo.connect(this.tg);
-      this.tg.connect(this.out);
-      this.turbo.start();
-      // the rotors of a supercharger
-      this.whine = ac.createOscillator();
-      this.whine.type = 'triangle';
-      this.wg = ac.createGain();
-      this.wg.gain.value = 0;
-      this.whine.connect(this.wg);
-      this.wg.connect(this.out);
-      this.whine.start();
-      // straight-cut gears, which follow the engine, and hybrid motors, which follow the road
-      const soft = ac.createBiquadFilter();
-      soft.type = 'lowpass';
-      soft.frequency.value = 3200;
-      soft.connect(this.out);
-      const hum = (type) => {
-        const o = ac.createOscillator(),
-          g = ac.createGain();
-        o.type = type;
-        g.gain.value = 0;
-        o.connect(g);
-        g.connect(soft);
-        o.start();
-        return { o, g };
-      };
-      this.cogs = hum('sawtooth');
-      this.motors = [hum('triangle'), hum('sine'), hum('sine')];
-      this.roar = this.loopN('bandpass', 700, 0.7); // gas rushing down an open pipe
       this.pan = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
       this.pan.connect(this.out);
+      this.ready = Promise.resolve(false);
+      if (ac.audioWorklet) {
+        const add = (url) => ac.audioWorklet.addModule(url).then(() => true);
+        // a page opened from the disk may not load a blob, but it may load an address that holds the code itself
+        this.ready = add(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })))
+          .catch(() => add('data:text/javascript;charset=utf-8,' + encodeURIComponent(WORKLET)))
+          .catch(() => false);
+      }
     } catch (e) {
       this.ac = null;
     }
@@ -182,106 +115,60 @@ export class Sound {
     s.start();
     return { g, b };
   }
-  /** Gives the player's car its voice. `ready` is called when it can be heard, or at once where there is no sound. */
-  engine(spec, cls, ready = () => {}) {
-    const ac = this.ac;
-    if (!ac || !spec.eng) return ready();
-    const v = voiceOf(spec, cls);
-    this.want = v.id;
-    this.loops.get(ac, v, false, (set) => {
-      if (this.want !== v.id) return; // another car has been picked since
-      if (this.eng?.set !== set) {
-        this.eng?.stop(ac);
-        this.eng = new Player(ac, set, this.out);
+  /** Gives the player's car its voice. `done` is called when it can be heard, or at once where there is no sound. */
+  engine(spec, cls, done = () => {}) {
+    if (!this.ac || !spec.eng) return done();
+    const v = voiceOf(spec, cls),
+      want = (this.want = [v.id, v.turbo].join());
+    this.ready.then((worklet) => {
+      if (this.want !== want) return; // another car has been picked since
+      if (this.eng?.want !== want) {
+        this.eng?.stop();
+        this.eng = new Motor(this.ac, v, this.out, worklet);
+        this.eng.want = want;
       }
-      ready();
+      done();
     });
   }
-  /** The rival nearest to the player: { spec, rpm, load, d metres away, pan -1 to 1, closing m/s }, or nothing. */
+  /** The rival nearest to the player: { spec, cls, rpm, load, boost, v, d metres away, pan -1 to 1, closing m/s }, or nothing. */
   near(o) {
-    const ac = this.ac;
-    if (!ac) return;
-    if (!o) {
-      this.whoId = null;
-      this.other?.stop(ac);
+    if (!this.ac) return;
+    if (!o || this.whoId !== o.spec.id) {
+      this.whoId = o?.spec.id;
+      this.other?.stop();
       this.other = null;
+    }
+    if (!o) return;
+    if (!this.other) {
+      this.ready.then((worklet) => {
+        if (this.whoId === o.spec.id && !this.other) this.other = new Motor(this.ac, voiceOf(o.spec, o.cls), this.pan, worklet);
+      });
       return;
     }
-    if (this.whoId !== o.spec.id) {
-      this.whoId = o.spec.id;
-      this.other?.stop(ac);
-      this.other = null;
-      this.loops.get(ac, voiceOf(o.spec), true, (set) => {
-        if (this.whoId === o.spec.id && !this.other) this.other = new Player(ac, set, this.pan);
-      });
-    }
-    if (!this.other) return;
-    const to = (p, v, k) => this.set(p, v, k);
     // coming closer it sounds higher, going away lower
-    this.other.tune(to, o.rpm * (1 + clamp(o.closing, -60, 60) / 340), o.load);
-    to(this.other.g.gain, (0.5 * (0.6 + 0.4 * o.load)) / (1 + (o.d / 8) ** 2), 0.08);
-    to(this.other.lp.frequency, 7000 / (1 + o.d / 14), 0.08);
-    if (this.pan.pan) to(this.pan.pan, clamp(o.pan, -0.85, 0.85), 0.08);
+    const rpm = Math.min(o.rpm * (1 + clamp(o.closing, -60, 60) / 340), o.spec.eng.red * 0.985);
+    this.other.send({ rpm, load: o.load, boost: o.boost, v: o.v, on: 1, cut: o.cut });
+    this.set(this.other.g.gain, 0.42 / (1 + (o.d / 9) ** 2), 0.08);
+    this.set(this.other.lp.frequency, 9000 / (1 + o.d / 12), 0.08);
+    if (this.pan.pan) this.set(this.pan.pan, clamp(o.pan, -0.85, 0.85), 0.08);
   }
   set(p, v, k = 0.04) {
     p.setTargetAtTime(v, this.ac.currentTime, k);
   }
   update(o) {
     if (!this.ac || !this.eng) return;
-    const e = this.eng,
-      v = e.v,
-      ev = v.kind === 'ev',
-      now = this.ac.currentTime,
-      k = +o.on || 0, // a share of full volume, or yes and no
-      n = clamp(o.rpm / o.red, 0, 1.05),
-      // changing gear shuts the throttle for a moment
-      load = o.cut ? 0 : o.load,
-      // on the limiter the spark comes and goes
-      chop = !ev && n > 0.988 && load > 0.5 && (now * 15) % 1 < 0.45 ? 0.3 : 1,
-      to = (p, x, t) => this.set(p, x, t);
-    this.gas = (this.gas || 0) + (load - (this.gas || 0)) * 0.35;
-    e.tune(to, Math.max(o.rpm, ev ? o.red * 0.05 : 300), this.gas);
-    to(e.lp.frequency, o.inside ? 1500 + 1800 * this.gas : 11000);
-    const loud = ev ? (0.16 + 0.7 * n + 0.38 * this.gas) * clamp(0.3 + n * 6) : 0.42 + 0.4 * this.gas + 0.3 * n;
-    to(e.g.gain, k * chop * loud * (o.cut ? 0.7 : 1) * (o.inside ? 0.85 : 1), 0.02);
-    // a shut throttle at speed leaves fuel to burn in the pipe
-    if (load > 0.6) this.was = now;
-    else if (k && !o.cut && load < 0.15 && n > 0.5 && now - this.was < 0.25 && now - this.popped > 1.3) {
-      this.popped = now;
-      if (v.crack) {
-        // crack, crack: quick and even, then one or two that come late
-        const many = 2 + Math.round(Math.random() * 3 * v.crack),
-          gap = 0.06 + Math.random() * 0.035;
-        for (let i = 0; i < many; i++) this.crack(0.05 + i * gap, k * (0.24 + 0.2 * v.crack) * (1 - i * 0.12), true);
-        if (Math.random() < v.crack) this.crack(0.5 + Math.random() * 0.4, k * 0.22, true);
-      } else if (!v.gurgle)
-        for (let i = 0, t = 0.06; i < v.pop * 3; i++, t += 0.05 + Math.random() * 0.2)
-          this.crack(t, k * (0.05 + Math.random() * 0.1));
-    }
-    if (e.gurgle) {
-      // it bubbles for as long as the engine is slowing the car, and dies away as the revs do
-      to(e.gurgle.g.gain, o.cut ? 0 : v.gurgle * 1.1 * (1 - this.gas) ** 2 * smooth(0.2, 0.5, n), 0.05);
-      to(e.gurgle.s.playbackRate, 0.8 + 0.45 * n, 0.05);
-    }
-    const spool = v.turbo ? o.boost : 0,
-      boost = spool * load;
-    to(this.turbo.frequency, 2200 + spool * 5200, 0.08);
-    to(this.tg.gain, k * boost * (0.008 + 0.014 * v.down));
-    to(this.air.b.frequency, v.turbo ? 1800 + spool * 3000 : 500 + n * 900, 0.08);
-    to(this.air.g.gain, ev ? 0 : k * (v.turbo ? boost * (0.03 + 0.09 * v.down) : load * n * 0.05));
-    to(this.roar.b.frequency, 420 + n * 900, 0.08);
-    to(this.roar.g.gain, k * boost * n * v.down * 0.2);
-    // loudest on the gas, and still there on the brakes, when the motors charge the battery
-    const sing = k * v.whine * (0.45 + 0.55 * Math.max(load, o.braking ? 0.8 : 0)) * (o.inside ? 1.2 : 1),
-      road = 240 + o.v * 19;
-    to(this.cogs.o.frequency, (o.rpm / 60) * (ev ? 5.1 : 8.7), 0.025);
-    to(this.cogs.g.gain, sing * n * n * 0.035);
-    [1, 1.007, 2.51].forEach((q, i) => {
-      to(this.motors[i].o.frequency, road * q, 0.05);
-      to(this.motors[i].g.gain, sing * smooth(3, 30, o.v) * [0.05, 0.035, 0.014][i]);
+    const k = +o.on || 0, // a share of full volume, or yes and no
+      now = this.ac.currentTime;
+    this.eng.send({
+      rpm: o.rpm,
+      load: o.load,
+      boost: o.boost,
+      v: o.v,
+      on: k,
+      cut: o.cut || now < this.kick ? 1 : 0,
+      braking: o.braking ? 1 : 0,
+      inside: o.inside ? 1 : 0,
     });
-    to(this.whine.frequency, (o.rpm / 60) * 11.3, 0.03);
-    to(this.wg.gain, v.blown ? k * n * (0.012 + 0.05 * load) : 0);
     const w = clamp(o.v / 85);
     this.set(this.wind.g.gain, k * w * w * 0.22 * (o.inside ? 0.5 : 1) * (1 - 0.6 * (o.tow || 0)));
     this.set(this.wind.b.frequency, 350 + w * 900);
@@ -294,18 +181,9 @@ export class Sound {
     this.set(this.skid2.g.gain, k * o.skid * o.skid * 0.16);
     this.set(this.nos.g.gain, k * o.nos * 0.09);
   }
-  /** One pop from the exhaust, or a hard crack, `t` seconds from now. */
-  crack(t, g, hard = false) {
-    const pops = this.eng?.set[hard ? 'cracks' : 'pops'];
-    if (!this.ac || !pops?.length) return;
-    const s = this.ac.createBufferSource(),
-      a = this.ac.createGain();
-    s.buffer = pops[Math.floor(Math.random() * pops.length)];
-    s.playbackRate.value = 0.85 + Math.random() * 0.4;
-    a.gain.value = g;
-    s.connect(a);
-    a.connect(this.out);
-    s.start(this.ac.currentTime + t);
+  /** A backfire. */
+  bang() {
+    this.eng?.send({ bang: 1 });
   }
   burst(f, q, g, len, type = 'bandpass', f2) {
     if (!this.ac) return;
@@ -372,31 +250,11 @@ export class Sound {
       o.stop(t0 + n * 0.3 + 0.4);
     }
   }
-  /** The valve that lets the boost go. `gear` is for a change of gear, where only an open one is heard. */
-  blowoff(gear = false) {
-    const v = this.eng?.v,
-      now = this.ac?.currentTime;
-    if (!v?.turbo || (gear && v.down < 0.5) || now - (this.blew ?? -9) < 0.35) return;
-    this.blew = now;
-    const g = 0.09 + 0.2 * v.down;
-    // big engines sigh; small ones on big turbos flutter
-    if (!['i4', 'boxer', 'i3', 'i5', 'i6', 'rotary'].includes(v.kind)) {
-      this.burst(5200, 0.8, g, 0.42, 'bandpass', 1700);
-      this.burst(1500, 1.5, g * 0.5, 0.2, 'bandpass', 600);
-      return;
-    }
-    if (v.down >= 0.5) this.burst(4600, 0.9, g * 0.7, 0.16, 'bandpass', 2600);
-    for (let i = 0, t = 30; i < (gear ? 4 : 7); i++, t += 36 + i * 9)
-      setTimeout(() => this.burst(2900 - i * 240, 1.7, g * 1.15 * 0.82 ** i, 0.055, 'bandpass', 1500 - i * 110), t);
-  }
+  /** Changing gear: the throttle shuts for a moment, and the engine does the rest. */
   shift() {
-    const v = this.eng?.v;
-    if (v?.kind === 'ev') return;
-    this.burst(180, 1, 0.22, 0.08, 'lowpass');
-    this.burst(1900, 3, 0.05, 0.03);
-    if (!v || this.gas < 0.5) return;
-    if (v.crack) this.crack(0.04, 0.2 + 0.22 * v.crack, true);
-    else this.crack(0.05, 0.1 + 0.12 * v.pop);
+    if (!this.eng || this.eng.v.kind === 'ev') return;
+    this.kick = this.ac.currentTime + 0.1;
+    this.burst(170, 0.9, 0.14, 0.07, 'lowpass');
   }
   crash(k) {
     this.burst(320, 0.6, 0.9 * k, 0.5, 'lowpass', 70);

@@ -70,9 +70,10 @@ const flameMat = () =>
 class Flames {
   constructor(a) {
     this.t = this.burst = 0;
-    this.m = (a.u.imported ? [] : a.spec.exhaust || []).map(([x, y]) => {
+    this.m = (a.u.imported ? [] : a.spec.exhaust || []).map(([x, y, z]) => {
       const m = new THREE.Mesh(flameGeo, flameMat());
-      m.position.set(x, y, a.hl - 0.04);
+      m.position.set(x, y, z ?? a.hl - 0.04);
+      if (z !== undefined) m.rotation.y = (Math.sign(x) * Math.PI) / 2;
       m.visible = false;
       a.g.add(m);
       return m;
