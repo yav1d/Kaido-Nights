@@ -1242,11 +1242,13 @@
         font-size: 16px;
         opacity: 0.82;
       }
-      .cars #addb {
+      .cars #addb,
+      .cars [data-shop] {
         display: block;
         border: 2px dashed rgba(255, 255, 255, 0.4);
       }
-      .cars #addb > * {
+      .cars #addb > *,
+      .cars [data-shop] > * {
         display: block;
       }
       .picks {
@@ -3143,7 +3145,6 @@
         <div class="gbar">
           <div class="gcls" role="group" aria-label="Class"></div>
           <select class="grange" aria-label="Rating"></select>
-          <select class="gbrand" aria-label="Brand"></select>
           <select class="gcat" aria-label="Type"></select>
           <div class="gsort" role="group" aria-label="Sort by"></div>
         </div>

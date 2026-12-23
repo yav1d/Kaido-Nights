@@ -101,12 +101,12 @@ test('filters by class, bracket, type and text together', () => {
   assert.deepEqual(names({ text: 'gr aku' }), ['Akuma']);
   assert.deepEqual(names({ text: 'nothing' }), []);
 });
-test('filters by brand, and finds a car by it', () => {
+test('finds a car by its brand', () => {
   const l = [
     { brand: 'Porch', name: 'Career', pi: 1500, cat: 'super' },
     { brand: 'Fjord', name: 'Mustard', pi: 1500, cat: 'muscle' },
   ];
-  assert.deepEqual(choose(l, { brand: 'Porch' }), [l[0]]);
+  assert.deepEqual(choose(l, { text: 'porch' }), [l[0]]);
   assert.deepEqual(choose(l, { text: 'fjord' }), [l[1]]);
   assert.deepEqual(choose(l, { sort: 'name' }), [l[1], l[0]]);
 });

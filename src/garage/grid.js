@@ -16,7 +16,7 @@ export function createGrid(el, { thumb, cats, phone }) {
     pad = $('.gpad'),
     text = $('.gtext'),
     range = $('.grange'),
-    F = { text: '', cls: [], bracket: null, brand: '', cat: '', sort: 'rating', flip: false };
+    F = { text: '', cls: [], bracket: null, cat: '', sort: 'rating', flip: false };
   let items = [],
     shown = [],
     tiles = [],
@@ -45,9 +45,8 @@ export function createGrid(el, { thumb, cats, phone }) {
     $('h2').textContent = title;
     // a filter that no longer matches anything here would open on an empty page
     if (F.bracket !== null && !brackets(items).some((b) => b[0] === F.bracket)) F.bracket = null;
-    if (F.brand && !items.some((q) => q.brand === F.brand)) F.brand = '';
     if (F.cat && !items.some((q) => q.cat === F.cat)) F.cat = '';
-    if (!choose(items, F).length) Object.assign(F, { text: '', cls: [], bracket: null, brand: '', cat: '' });
+    if (!choose(items, F).length) Object.assign(F, { text: '', cls: [], bracket: null, cat: '' });
     text.value = F.text;
     if (phone) {
       const w = pad.clientWidth + GAP,
@@ -85,10 +84,6 @@ export function createGrid(el, { thumb, cats, phone }) {
       brackets(items)
         .map(([b, k]) => `<option value="${b}" ${b === F.bracket ? 'selected' : ''}>${b} to ${b + STEP} (${k})</option>`)
         .join('');
-    const makes = [...new Set(items.map((q) => q.brand).filter(Boolean))].sort();
-    $('.gbrand').innerHTML =
-      '<option value="">All brands</option>' +
-      makes.map((b) => `<option ${b === F.brand ? 'selected' : ''}>${b}</option>`).join('');
     $('.gcat').innerHTML =
       '<option value="">All types</option>' +
       Object.entries(cats())
@@ -193,10 +188,6 @@ export function createGrid(el, { thumb, cats, phone }) {
     F.bracket = range.value === '' ? null : +range.value;
     apply();
   });
-  $('.gbrand').addEventListener('change', (e) => {
-    F.brand = e.target.selectedIndex ? e.target.value : '';
-    apply();
-  });
   $('.gcat').addEventListener('change', (e) => {
     F.cat = e.target.value;
     apply();
@@ -212,7 +203,7 @@ export function createGrid(el, { thumb, cats, phone }) {
       F.flip = d.sort === F.sort ? !F.flip : false;
       F.sort = d.sort;
     } else if (b.classList.contains('greset')) {
-      Object.assign(F, { text: '', cls: [], bracket: null, brand: '', cat: '' });
+      Object.assign(F, { text: '', cls: [], bracket: null, cat: '' });
       text.value = '';
     } else return grid.hide();
     apply();

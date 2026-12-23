@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DS, GOLDEN, SPLIT, TSUZURA, WALL, layOut } from '../src/world/course.js';
 import { Track } from '../src/world/track.js';
+import { WENT, barrier, excess, foresee, holdOf, pushOf } from '../src/world/corners.js';
 const COURSES = { GOLDEN, SPLIT, TSUZURA },
   KINDS = ['hairpin', 'sweeper', 'opening', 'closing', 's-bend', 'compound'],
   // how much room the road needs on its left and right
@@ -106,8 +107,74 @@ test('forks split, keep clear of each other and join again', () => {
 });
 
 test('the older roads are as they were', () => {
-  const t = new Track({ curves: [[0.92, 98, 0], [0.34, 47, 0.9]], hills: [[42, 700, 0]], lw: 3.3 });
+  const t = new Track({
+    curves: [
+      [0.92, 98, 0],
+      [0.34, 47, 0.9],
+    ],
+    hills: [[42, 700, 0]],
+    lw: 3.3,
+  });
   assert.equal(t.along(500, 3), 1);
   assert.equal(t.bend(500, 3), t.at(500).k);
   assert.ok(!t.walled(500, 60));
+});
+
+/** Does a car held at speed v meet the barrier in this corner? It is driven as main.js does it. */
+function crashes(t, e, side, v, grip) {
+  const lane = (l) => l * 1.65;
+  let l = side,
+    lat = lane(l),
+    push = 0;
+  for (let s = e.a; s < e.b; s += v / 60 / t.along(s, lat)) {
+    const k = t.bend(s, lat);
+    push = Math.max(0, push + pushOf(excess(Math.max(0, Math.abs(k) * v * v - holdOf(grip, v, k)), k)) / 60);
+    if (push >= WENT) {
+      push = 0;
+      if (l === -Math.sign(k)) return true;
+      l = -Math.sign(k);
+    }
+    lat += (lane(l) - lat) * 0.05;
+  }
+  return false;
+}
+/** The fastest steady speed, in mph, that keeps this car out of the barrier in every corner of the mountain road. */
+function limit(grip) {
+  const t = track(TSUZURA),
+    list = t.lay.list.filter((e) => e.parts);
+  let a = 20,
+    b = 90;
+  while (b - a > 0.5) {
+    const m = (a + b) / 2;
+    if (list.some((e) => [-1, 1].some((side) => crashes(t, e, side, m / 2.237, grip)))) b = m;
+    else a = m;
+  }
+  return a;
+}
+test('hairpins forgive 45 mph in any car, and a car with real grip takes them comfortably', () => {
+  const [low, mid, high] = [0.94, 1.25, 1.5].map(limit);
+  assert.ok(low > 45 && low < 53, `${low}`);
+  assert.ok(mid > 54 && mid < 62, `${mid}`);
+  assert.ok(high > 68 && high < 80, `${high}`);
+});
+test('a little too fast scrapes the barrier, far too fast crashes, and both leave slower than braking would', () => {
+  const c = 20,
+    a = barrier(24, c),
+    b = barrier(34, c);
+  assert.ok(a.v > 14 && a.v < c && b.v < 11);
+  assert.ok(a.stun < b.stun / 2 && a.knock < b.knock / 2 && a.bad === 0 && b.bad === 1);
+});
+test('holding the gas: grip gets a car round a hairpin at 65, and the wall only waits for the far too fast', () => {
+  const t = track(TSUZURA),
+    laneX = (l) => (l - 0.5) * 3.5,
+    road = { bend: (s, l) => t.bend(s, l), along: (s, l) => t.along(s, l), laneX, shut: (s, a, b) => b < 0 || b > 1 },
+    pins = t.lay.list.filter((e) => e.kind === 'hairpin'),
+    ends = (mph, grip) =>
+      pins.flatMap((e) =>
+        [0, 1].map((lane) => foresee({ s: e.a - 5, lat: laneX(lane), lane, v: mph / 2.237, acc: 6, grip }, road, e.b - e.a + 10)),
+      );
+  assert.ok(ends(65, 1.5).every((x) => x === 0));
+  assert.ok(ends(50, 1.25).every((x) => x === 0));
+  assert.ok(ends(75, 1.5).every((x) => x < 2));
+  assert.ok(ends(100, 1.25).includes(2) && ends(100, 1.5).includes(2));
 });

@@ -163,6 +163,12 @@ body:not(.manual) #tp :is(.up, .down),
   height: 96px;
   background: rgba(15, 104, 173, 0.66);
 }
+#tp .brake[data-warn='amber'] {
+  box-shadow: 0 0 0 3px #ff9a1f, 0 0 18px #ff9a1f;
+}
+#tp .brake[data-warn='red'] {
+  box-shadow: 0 0 0 4px #ff2a1a, 0 0 30px 6px #ff2a1a;
+}
 #tp .brake {
   background: rgba(150, 26, 20, 0.55);
 }

@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clamp, lerp, smooth, damp, rng, canvas, softRect } from './engine/util.js';
 import { Track } from './world/track.js';
 import { DS, layOut } from './world/course.js';
-import { BRANDS, CARS, CATS, TRAFFIC, fullName } from './cars/specs.js';
+import { CARS, CATS, TRAFFIC, fullName } from './cars/specs.js';
 import { needScans, freeScan, scanReady } from './cars/scan.js';
 import { FILL, AMB } from './cars/cabin.js';
 import { PLATES, drawPlate, cleanText } from './cars/plates.js';
@@ -24,6 +24,7 @@ import {
   wrapImported,
   M,
 } from './cars/carmodel.js';
+import { WENT, barrier, ease, excess, foresee, holdOf, pushOf, scrub, turnIn } from './world/corners.js';
 import { THEMES, makeSky, makeEnv, makeSkyline } from './world/env.js';
 import { World } from './world/world.js';
 import { Post } from './engine/post.js';
@@ -272,10 +273,11 @@ const sideOf = (l) => (l < theme.lanes / 2 ? -1 : 1),
   parted = (a, l) => !!theme.course && sideOf(l) !== sideOf(a.lane) && track.walled(a.s, 25 + a.v * 0.9),
   apart = (a, o) => !!theme.course && a.lat < 0 !== o.lat < 0 && track.walled(a.s);
 // the speed the road ahead allows, slowing at `br` m/s² for corners taken at `g` m/s² sideways
-function pace(s, lat, g, br, reach = 170, dir = 1) {
+function pace(s, lat, g, br, reach = 170, dir = 1, grip = 0) {
   let v = 999;
   for (let d = reach; d >= 0; d -= 6) {
-    const c = Math.sqrt(g / Math.max(1e-5, Math.abs(track.bend(Math.max(0, s + d * dir), lat))));
+    const k = Math.abs(track.bend(Math.max(0, s + d * dir), lat)),
+      c = Math.sqrt((grip ? g * turnIn(k, grip) : g) / Math.max(1e-5, k));
     v = Math.min(c, Math.sqrt(v * v + 2 * br * 6));
   }
   return v;
@@ -360,8 +362,9 @@ function spark(pos, vel, n) {
     q.l = 0.25 + Math.random() * 0.5;
   }
 }
-/* braking guide: chevrons light up on the road where you will be going faster than the bend ahead allows, amber at first
-   and red when it is urgent. They go out as soon as the speed is right */
+/* braking guide: chevrons light up on the road where you will be going faster than the bend ahead allows. Amber: you will
+   get round without braking, but slide and lose speed. Red: stay off the brakes and you hit the barrier. The colour comes
+   from running the real corner physics ahead of the car. They go out as soon as the speed is right */
 const NG = 18,
   GS = 7,
   guide = new THREE.InstancedMesh(
@@ -386,7 +389,7 @@ const NG = 18,
       polygonOffsetFactor: -5,
       polygonOffsetUnits: -5,
     }),
-    NG,
+    NG * 3,
   ),
   okV = new Float32Array(NG + 1);
 guide.frustumCulled = false;
@@ -394,36 +397,58 @@ guide.count = 0;
 guide.renderOrder = 3;
 guide.setColorAt(0, new THREE.Color());
 scene.add(guide);
-let guideK = 0;
+let guideK = 0,
+  guideR = 0;
+const ahead = {
+  bend: (s, lat) => track.bend(s, lat),
+  along: (s, lat) => track.along(s, lat),
+  laneX,
+  shut: (s, a, b) => b < 0 || b >= theme.lanes || (sideOf(a) !== sideOf(b) && track.walled(s, 25)),
+};
 function drawGuide(dt) {
   const p = G.me,
     on = G.state === 'race' && !p.fin && p.v > 14,
-    s0 = (Math.floor(p.s / GS) + 2) * GS;
+    s0 = (Math.floor(p.s / GS) + 1) * GS;
   guideK = damp(guideK, on ? 1 : 0, 8, dt);
-  let n = 0;
+  let n = 0,
+    most = 0;
   if (guideK > 0.02) {
     // the speed each point allows, worked back from the far end at a comfortable braking rate
     okV[NG] = 999;
+    const safe = (k) => (theme.course ? holdOf(p.spec.grip, p.v * 0.7, k) : p.bite || 12);
     for (let i = NG; i--;) {
       const k = Math.abs(track.bend(s0 + i * GS, laneX(p.lane)));
-      okV[i] = Math.min(Math.sqrt((p.bite || 12) / Math.max(k, 1e-5)), Math.sqrt(okV[i + 1] ** 2 + 2 * 7 * GS));
+      okV[i] = Math.min(Math.sqrt(safe(k) / Math.max(k, 1e-5)), Math.sqrt(okV[i + 1] ** 2 + 2 * 7 * GS));
     }
+    // a touch faster than now, so that amber can be trusted
+    const c = { s: p.s, lat: p.lat, lane: p.lane, v: p.v * 1.03, push: p.push, acc: p.acc, grip: p.spec.grip },
+      wall = on && theme.course && foresee(c, ahead, NG * GS + 50) === 2;
+    guideR = damp(guideR, wall ? 1 : 0, 14, dt);
     for (let i = 0; i < NG; i++) {
       const ex = p.v - okV[i],
         s = s0 + i * GS,
-        f = smooth(0.4, 3, ex) * smooth(6, 16, s - p.s) * (1 - smooth(0.7, 1, i / NG)) * guideK;
+        f = smooth(0.4, 3, ex) * smooth(4, 9, s - p.s) * (1 - smooth(0.7, 1, i / NG)) * guideK;
       if (f < 0.02) continue;
-      place(dm, s, laneX(p.lane), 0, 0.02);
-      dm.scale.setScalar(1);
-      dm.updateMatrix();
-      guide.setMatrixAt(n, dm.matrix);
-      dc.setRGB(1, lerp(0.5, 0.05, smooth(3, 11, ex)), 0.02).multiplyScalar(f * (theme.night ? 0.55 : 1.1));
-      guide.setColorAt(n++, dc);
+      most = Math.max(most, f);
+      // in the lanes beside this one as well: from the chase camera the car hides its own
+      for (let l = p.lane - 1; l <= p.lane + 1; l++) {
+        if (l !== p.lane && ahead.shut(s, p.lane, l)) continue;
+        place(dm, s, laneX(l), 0, 0.02);
+        dm.scale.setScalar(1);
+        dm.updateMatrix();
+        guide.setMatrixAt(n, dm.matrix);
+        dc.setRGB(1, lerp(0.5, 0.03, guideR), 0.02).multiplyScalar(f * (theme.night ? 0.55 : 1.1));
+        guide.setColorAt(n++, dc);
+      }
     }
     guide.instanceMatrix.needsUpdate = true;
     guide.instanceColor.needsUpdate = true;
   }
   guide.count = n;
+  // on a phone the brake button says the same
+  const warn = !on || most < 0.3 ? '' : guideR > 0.5 ? 'red' : 'amber',
+    b = PHONE && document.querySelector('#tp .brake');
+  if (b && b.dataset.warn !== warn) b.dataset.warn = warn;
 }
 /* slipstream: pale streaks of air rushing past on both sides of the hole the car ahead makes */
 const NW = 46,
@@ -1142,19 +1167,21 @@ function drive(a, th, br, nos, dt, manual) {
   // the calm air behind another car, and the surge on pulling out of it
   if (th > 0) F += c.mass * ((a.tow || 0) * 1.1 + (a.sling > 0 ? 3.4 : 0));
   if (a.rb) F *= 1 + a.rb * 1.6;
+  if (theme.course) F *= ease(a.over || 0);
   F = Math.min(F, c.mass * grip * (c.awd ? 1 : 0.68 + 0.1 * clamp(a.v / 30)));
   const D =
     (c.cd || 0.36) * a.v * a.v * (1 - 0.5 * (a.tow || 0)) + c.mass * 0.12 + (th < 0.05 ? c.mass * (0.5 + a.v * 0.008) : 0);
   const kap = Math.abs(track.bend(a.s, a.lat)),
-    over = Math.max(0, kap * a.v * a.v - grip * 1.12);
+    bite = holdOf(c.grip, a.v, theme.course ? kap : 0),
+    over = Math.max(0, kap * a.v * a.v - bite);
   a.over = over;
-  a.bite = grip * 1.12;
+  a.bite = bite;
   a.acc =
     F / c.mass -
     (D / c.mass) * (a.v > 0.3 ? 1 : 0) -
     br * grip * 0.98 * (a.v > 0.2 ? 1 : 0) -
     // where there are real corners sliding does not slow you like braking does: it carries you wide
-    (theme.course ? Math.min(over * 0.35, 3.5) : Math.min(over * 1.5, 11));
+    (theme.course ? scrub(over, c.grip) : Math.min(over * 1.5, 11));
   a.v = Math.max(0, a.v + a.acc * dt);
   a.brake = br;
 }
@@ -2188,7 +2215,7 @@ function ai(a, dt) {
   a.rb = rb;
   const k = Math.abs(track.at(a.s + 40, {}).k),
     corner = theme.course
-      ? pace(a.s, a.lat, a.spec.grip * (lerp(8.6, 11, good) + Math.max(0, rb) * 4), a.spec.grip * 7)
+      ? pace(a.s, a.lat, a.spec.grip * (lerp(8.6, 11, good) + Math.max(0, rb) * 4), a.spec.grip * 7, 170, 1, a.spec.grip)
       : Math.sqrt((a.spec.grip * (11 + Math.max(0, rb) * 10)) / Math.max(k, 1e-5)),
     // between tight corners the player is slow too, and that says nothing about how fast a rival should go
     vmax = Math.min(lerp(60 + 12 * (a.skill - 0.9) * 10, Math.max(p.v, 52), 0.45) * (1 + rb), corner);
@@ -2424,10 +2451,10 @@ function steer(d) {
 /* Too fast into a corner: the car is pushed out a lane, and from the outside lane into the barrier */
 function runWide(p, dt) {
   // a little too fast is forgiven for a moment, far too fast is not
-  const x = p.over - 5;
+  const x = excess(p.over, track.bend(p.s, p.lat));
   p.stun = Math.max(0, (p.stun || 0) - dt);
-  p.push = Math.max(0, (p.push || 0) + (x > 0 ? x * (1 + x / 8) : -12) * dt);
-  if (p.push < 7 || p.cool > 0) return;
+  p.push = Math.max(0, (p.push || 0) + pushOf(x) * dt);
+  if (p.push < WENT || p.cool > 0) return;
   p.push = 0;
   const out = -Math.sign(track.bend(p.s, p.lat)),
     l = p.lane + out;
@@ -2436,14 +2463,14 @@ function runWide(p, dt) {
     toast('Too fast: running wide');
     return;
   }
-  // slower than the corner could have been taken, so braking for it always pays
   const c = Math.sqrt((p.bite || 12) / Math.max(1e-5, Math.abs(track.bend(p.s, p.lat))));
-  p.v = Math.min(p.v * 0.5, c * 0.35);
-  p.stun = 0.7;
+  const b = barrier(p.v, c);
+  p.v = b.v;
+  p.stun = b.stun;
   p.latV = -out * 2.5;
   p.cool = 0.6;
-  hit(0.45, { s: p.s }, out);
-  toast('Too fast: into the barrier');
+  hit(b.knock, { s: p.s }, out);
+  toast(b.bad > 0.5 ? 'Too fast: into the barrier' : 'A little too fast: scraped the barrier');
 }
 function step(dt) {
   time += dt;
@@ -4190,28 +4217,19 @@ function renderGarage() {
     const inCat = (k) => roster().filter((q) => groupOf(q) === k),
       add = '<button id="addb"><b>Add a car</b><span>Your own .glb model</span></button>';
     h =
-      `<div class="chips by">${[
-        ['brand', 'By brand'],
-        ['type', 'By type'],
-      ]
-        .map(
-          ([k, n]) =>
-            `<button data-by="${k}" class="${(set.by || 'brand') === k ? 'on' : ''}" aria-pressed="${(set.by || 'brand') === k}">${n}</button>`,
-        )
-        .join('')}` +
-      // a phone has no room for a button for each brand
-      (PHONE
-        ? `<select id="gcat" aria-label="Show">${[['', 'All cars'], ...Object.entries(C)]
+      // a phone has no room for a button for each type
+      PHONE
+        ? `<div class="chips by"><select id="gcat" aria-label="Show">${[['', 'All cars'], ...Object.entries(C)]
             .map(([k, n]) => `<option value="${k}"${(G.cat || '') === k ? ' selected' : ''}>${n}</option>`)
             .join('')}</select></div>`
-        : '</div><div class="chips">' +
+        : '<div class="chips">' +
           [['', 'All'], ...Object.entries(C)]
             .map(
               ([k, n]) =>
                 `<button data-f="${k}" class="${(G.cat || '') === k ? 'on' : ''}" aria-pressed="${(G.cat || '') === k}">${n}</button>`,
             )
             .join('') +
-          '</div>');
+          '</div>';
     for (const k in C)
       if (!G.cat || G.cat === k)
         h += `<h3>${C[k]}</h3><div class="cars">${inCat(k).map(card).join('')}${k === 'own' ? add : ''}</div>`;
@@ -4608,9 +4626,9 @@ function prune(keep) {
   const ids = keep.map((k) => k.replace('*', ''));
   for (const k of [...cache.keys()]) if (!keep.includes(k) && !making.has(k)) release(k, ids);
 }
-/** How the garage divides its list: by brand, or by type of car. Cars brought in stand on their own either way. */
-const groups = () => ({ ...(set.by === 'type' ? CATS : Object.fromEntries(BRANDS.map((b) => [b, b]))), own: 'Your own' }),
-  groupOf = (c) => (isImp(c.id) ? 'own' : set.by === 'type' ? c.cat : c.brand);
+/** How the garage divides its list: by type of car. Cars brought in stand on their own. */
+const groups = () => ({ ...CATS, own: 'Your own' }),
+  groupOf = (c) => (isImp(c.id) ? 'own' : c.cat);
 /** The cars in the order the garage lists them: what left and right step through. */
 function browse() {
   const k = (q) => groupOf(q.c),
@@ -5423,13 +5441,7 @@ document.addEventListener('click', async (e) => {
     }
   } else if (d.shop) D.openLobby(d.shop);
   else if (d.g) garage(d.g);
-  else if (d.by) {
-    set.by = d.by;
-    G.cat = '';
-    save();
-    renderGarage();
-    $('gb').scrollTop = 0;
-  } else if (d.f !== undefined) {
+  else if (d.f !== undefined) {
     G.cat = d.f;
     renderGarage();
     $('gb').scrollTop = 0;
