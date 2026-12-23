@@ -1262,9 +1262,12 @@ function paddle(d) {
 }
 function shiftTo(a, n) {
   if (a.shift > 0 || n < 1 || n > a.spec.eng.gears.length || n === a.gear) return;
+  const up = n > a.gear;
   a.gear = n;
   a.shift = a.spec.shiftT || 0.15;
-  if (a.me) snd.shift();
+  if (!a.me) return;
+  snd.shift();
+  if (up && a.boost > 0.55 && !a.spec.eng.ev) snd.blowoff(true);
 }
 
 /* ================= traffic ================= */
@@ -1917,7 +1920,7 @@ function start(pick = rivals()) {
     back: false,
   });
   world.update(G.me.s, 99);
-  snd.engine(G.me.spec);
+  snd.engine(G.me.spec, builtIn(G.me.spec.id));
   camS.init = false;
   post.has = false;
   setUI('hud');
@@ -3865,6 +3868,7 @@ function render(dt) {
     ),
     nos: p.nosOn ? 1 : 0,
     tow: p.tow || 0,
+    braking: play && p.brake > 0.1,
   });
   snd.near(play && G.state !== 'pause' && G.state !== 'results' ? besides(p) : null);
 }
@@ -4529,6 +4533,12 @@ function opt(k) {
   opts();
   if (G.state === 'menu') renderMenu();
 }
+/** The class a car leaves the factory in: what it sounds like does not change with its parts. */
+const built = {};
+function builtIn(id) {
+  const c = CARS.find((q) => q.id === id);
+  return c?.eng ? (built[id] ??= classOf(specsOf(newCar(id), c).pi)) : '';
+}
 /* ---- the turntable ---- */
 /** The one place the menu shows a car. The camera, the lights and the underglow all look here. */
 const drift = new Drift(matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -4540,7 +4550,7 @@ function blip() {
   const p = G.me;
   revT = -1;
   // the revs wait for the sound of this car to be ready
-  snd.engine(p.spec, () => {
+  snd.engine(p.spec, builtIn(p.spec.id), () => {
     if (G.state === 'menu' && G.me === p) revT = 0;
   });
 }
@@ -5140,6 +5150,7 @@ const D = createDrag({
   phone: PHONE,
   late,
   camKeep,
+  builtIn,
   tint,
   tint1,
   busy,

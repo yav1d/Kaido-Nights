@@ -1,5 +1,5 @@
-import { clamp } from './util.js';
-import { RATE, anchors, blend, loopOf, popOf, voiceOf } from './voice.js';
+import { clamp, smooth } from './util.js';
+import { RATE, anchors, blend, crackOf, gurgleOf, loopOf, popOf, voiceOf } from './voice.js';
 
 /** The loops of one car, made one at a time so that no frame has to wait for them all. */
 const KEEP = 8;
@@ -9,7 +9,7 @@ class Loops {
   }
   /** Calls back with the loops of this voice, at once if it has them. `few` is for a car heard from outside. */
   get(ac, v, few, done) {
-    const key = v.kind + v.id + few,
+    const key = [v.kind, v.id, v.turbo, few].join(),
       had = this.made.get(key);
     if (had) {
       this.made.delete(key);
@@ -20,7 +20,7 @@ class Loops {
     }
     const on = anchors(v, few ? 3 : 4),
       jobs = on.map((rpm) => [1, rpm]).concat(few ? [] : anchors(v, 3).map((rpm) => [0, rpm])),
-      set = { v, on: [], off: [], pops: [], ready: false, wait: [done] };
+      set = { v, on: [], off: [], pops: [], cracks: [], gurgle: null, ready: false, wait: [done] };
     this.made.set(key, set);
     if (this.made.size > KEEP) this.made.delete(this.made.keys().next().value);
     const buf = (d) => {
@@ -37,6 +37,8 @@ class Loops {
         return;
       }
       if (!few && v.pop) for (let i = 0; i < 3; i++) set.pops.push(buf(popOf(v, i)));
+      if (!few && v.crack) for (let i = 0; i < 4; i++) set.cracks.push(buf(crackOf(v, i)));
+      if (!few && v.gurgle) set.gurgle = buf(gurgleOf(v));
       set.ready = true;
       for (const f of set.wait.splice(0)) f(set);
     };
@@ -70,6 +72,7 @@ class Player {
       };
     this.on = set.on.map(play);
     this.off = set.off.map(play);
+    this.gurgle = set.gurgle && play({ b: set.gurgle });
   }
   tune(to, rpm, gas) {
     for (const [list, k] of [
@@ -89,7 +92,7 @@ class Player {
   }
   stop(ac) {
     this.g.gain.setTargetAtTime(0, ac.currentTime, 0.04);
-    for (const l of [...this.on, ...this.off]) l.s.stop(ac.currentTime + 0.3);
+    for (const l of [...this.on, ...this.off, ...(this.gurgle ? [this.gurgle] : [])]) l.s.stop(ac.currentTime + 0.3);
     setTimeout(() => this.g.disconnect(), 500);
   }
 }
@@ -139,6 +142,24 @@ export class Sound {
       this.whine.connect(this.wg);
       this.wg.connect(this.out);
       this.whine.start();
+      // straight-cut gears, which follow the engine, and hybrid motors, which follow the road
+      const soft = ac.createBiquadFilter();
+      soft.type = 'lowpass';
+      soft.frequency.value = 3200;
+      soft.connect(this.out);
+      const hum = (type) => {
+        const o = ac.createOscillator(),
+          g = ac.createGain();
+        o.type = type;
+        g.gain.value = 0;
+        o.connect(g);
+        g.connect(soft);
+        o.start();
+        return { o, g };
+      };
+      this.cogs = hum('sawtooth');
+      this.motors = [hum('triangle'), hum('sine'), hum('sine')];
+      this.roar = this.loopN('bandpass', 700, 0.7); // gas rushing down an open pipe
       this.pan = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
       this.pan.connect(this.out);
     } catch (e) {
@@ -162,10 +183,10 @@ export class Sound {
     return { g, b };
   }
   /** Gives the player's car its voice. `ready` is called when it can be heard, or at once where there is no sound. */
-  engine(spec, ready = () => {}) {
+  engine(spec, cls, ready = () => {}) {
     const ac = this.ac;
     if (!ac || !spec.eng) return ready();
-    const v = voiceOf(spec);
+    const v = voiceOf(spec, cls);
     this.want = v.id;
     this.loops.get(ac, v, false, (set) => {
       if (this.want !== v.id) return; // another car has been picked since
@@ -227,15 +248,38 @@ export class Sound {
     if (load > 0.6) this.was = now;
     else if (k && !o.cut && load < 0.15 && n > 0.5 && now - this.was < 0.25 && now - this.popped > 1.3) {
       this.popped = now;
-      const many = Math.round(v.pop * (2 + Math.random() * 4));
-      for (let i = 0, t = 0.06; i < many; i++, t += 0.04 + Math.random() * 0.16)
-        this.crack(t, k * v.pop * (0.12 + Math.random() * 0.2));
+      if (v.crack) {
+        // crack, crack: quick and even, then one or two that come late
+        const many = 2 + Math.round(Math.random() * 3 * v.crack),
+          gap = 0.06 + Math.random() * 0.035;
+        for (let i = 0; i < many; i++) this.crack(0.05 + i * gap, k * (0.24 + 0.2 * v.crack) * (1 - i * 0.12), true);
+        if (Math.random() < v.crack) this.crack(0.5 + Math.random() * 0.4, k * 0.22, true);
+      } else if (!v.gurgle)
+        for (let i = 0, t = 0.06; i < v.pop * 3; i++, t += 0.05 + Math.random() * 0.2)
+          this.crack(t, k * (0.05 + Math.random() * 0.1));
     }
-    const boost = v.turbo ? o.boost * load : 0;
-    to(this.turbo.frequency, 2200 + (v.turbo ? o.boost : 0) * 5200, 0.08);
-    to(this.tg.gain, k * boost * 0.011);
-    to(this.air.b.frequency, v.turbo ? 1800 + o.boost * 3000 : 500 + n * 900, 0.08);
-    to(this.air.g.gain, ev ? 0 : k * (v.turbo ? boost * 0.05 : load * n * 0.05));
+    if (e.gurgle) {
+      // it bubbles for as long as the engine is slowing the car, and dies away as the revs do
+      to(e.gurgle.g.gain, o.cut ? 0 : v.gurgle * 1.1 * (1 - this.gas) ** 2 * smooth(0.2, 0.5, n), 0.05);
+      to(e.gurgle.s.playbackRate, 0.8 + 0.45 * n, 0.05);
+    }
+    const spool = v.turbo ? o.boost : 0,
+      boost = spool * load;
+    to(this.turbo.frequency, 2200 + spool * 5200, 0.08);
+    to(this.tg.gain, k * boost * (0.008 + 0.014 * v.down));
+    to(this.air.b.frequency, v.turbo ? 1800 + spool * 3000 : 500 + n * 900, 0.08);
+    to(this.air.g.gain, ev ? 0 : k * (v.turbo ? boost * (0.03 + 0.09 * v.down) : load * n * 0.05));
+    to(this.roar.b.frequency, 420 + n * 900, 0.08);
+    to(this.roar.g.gain, k * boost * n * v.down * 0.2);
+    // loudest on the gas, and still there on the brakes, when the motors charge the battery
+    const sing = k * v.whine * (0.45 + 0.55 * Math.max(load, o.braking ? 0.8 : 0)) * (o.inside ? 1.2 : 1),
+      road = 240 + o.v * 19;
+    to(this.cogs.o.frequency, (o.rpm / 60) * (ev ? 5.1 : 8.7), 0.025);
+    to(this.cogs.g.gain, sing * n * n * 0.035);
+    [1, 1.007, 2.51].forEach((q, i) => {
+      to(this.motors[i].o.frequency, road * q, 0.05);
+      to(this.motors[i].g.gain, sing * smooth(3, 30, o.v) * [0.05, 0.035, 0.014][i]);
+    });
     to(this.whine.frequency, (o.rpm / 60) * 11.3, 0.03);
     to(this.wg.gain, v.blown ? k * n * (0.012 + 0.05 * load) : 0);
     const w = clamp(o.v / 85);
@@ -250,9 +294,9 @@ export class Sound {
     this.set(this.skid2.g.gain, k * o.skid * o.skid * 0.16);
     this.set(this.nos.g.gain, k * o.nos * 0.09);
   }
-  /** One pop from the exhaust, `t` seconds from now. */
-  crack(t, g) {
-    const pops = this.eng?.set.pops;
+  /** One pop from the exhaust, or a hard crack, `t` seconds from now. */
+  crack(t, g, hard = false) {
+    const pops = this.eng?.set[hard ? 'cracks' : 'pops'];
     if (!this.ac || !pops?.length) return;
     const s = this.ac.createBufferSource(),
       a = this.ac.createGain();
@@ -328,20 +372,31 @@ export class Sound {
       o.stop(t0 + n * 0.3 + 0.4);
     }
   }
-  blowoff() {
-    const v = this.eng?.v;
-    if (!v?.turbo) return;
+  /** The valve that lets the boost go. `gear` is for a change of gear, where only an open one is heard. */
+  blowoff(gear = false) {
+    const v = this.eng?.v,
+      now = this.ac?.currentTime;
+    if (!v?.turbo || (gear && v.down < 0.5) || now - (this.blew ?? -9) < 0.35) return;
+    this.blew = now;
+    const g = 0.09 + 0.2 * v.down;
     // big engines sigh; small ones on big turbos flutter
-    if (!['i4', 'boxer', 'i3', 'i5', 'i6', 'rotary'].includes(v.kind)) return this.burst(3400, 1.3, 0.14, 0.34, 'bandpass', 900);
-    for (let i = 0, t = 0; i < 6; i++, t += 38 + i * 9)
-      setTimeout(() => this.burst(2700 - i * 260, 2, 0.15 * 0.8 ** i, 0.05, 'bandpass', 1500 - i * 120), t);
+    if (!['i4', 'boxer', 'i3', 'i5', 'i6', 'rotary'].includes(v.kind)) {
+      this.burst(5200, 0.8, g, 0.42, 'bandpass', 1700);
+      this.burst(1500, 1.5, g * 0.5, 0.2, 'bandpass', 600);
+      return;
+    }
+    if (v.down >= 0.5) this.burst(4600, 0.9, g * 0.7, 0.16, 'bandpass', 2600);
+    for (let i = 0, t = 30; i < (gear ? 4 : 7); i++, t += 36 + i * 9)
+      setTimeout(() => this.burst(2900 - i * 240, 1.7, g * 1.15 * 0.82 ** i, 0.055, 'bandpass', 1500 - i * 110), t);
   }
   shift() {
     const v = this.eng?.v;
     if (v?.kind === 'ev') return;
     this.burst(180, 1, 0.22, 0.08, 'lowpass');
     this.burst(1900, 3, 0.05, 0.03);
-    if (v && this.gas > 0.5) this.crack(0.05, 0.16 + 0.2 * v.pop);
+    if (!v || this.gas < 0.5) return;
+    if (v.crack) this.crack(0.04, 0.2 + 0.22 * v.crack, true);
+    else this.crack(0.05, 0.1 + 0.12 * v.pop);
   }
   crash(k) {
     this.burst(320, 0.6, 0.9 * k, 0.5, 'lowpass', 70);

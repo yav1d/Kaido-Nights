@@ -45,6 +45,99 @@ const KIND = {
   rotary3: { pipe: 1.0, low: 0, high: 6, cut: [1800, 6500], rough: 0.16, drive: 2.6, pop: 1 },
   ev: { pipe: 0, low: 0, high: 0, cut: [2500, 5200], rough: 0, drive: 1, pop: 0 },
 };
+/* What else a car is known for, laid over the engine without changing it. g: it gurgles when the gas is shut. c: it cracks, hard and quick, off the gas and between
+   gears. d: an open downpipe that roars with the turbo, and a blow-off valve to match. A capital is a lot of it.      */
+const HABITS = {
+  // V8s, big tens and boxers
+  bison: 'G',
+  solene: 'g',
+  kodiak: 'G',
+  mastiff: 'G',
+  rattler: 'G',
+  marlin: 'G',
+  sterling: 'Gc',
+  warhawk: 'GC',
+  liberty: 'G',
+  hagane: 'G',
+  eisen: 'Gd',
+  varan: 'gd',
+  vesta: 'g',
+  bastion: 'G',
+  basalt: 'g',
+  gepard: 'g',
+  bergwolf: 'Gc',
+  luchs: 'g',
+  sidewinder: 'G',
+  moccasin: 'G',
+  raiden: 'GD',
+  mozu: 'GD',
+  tsubasa: 'g',
+  tabi: 'g',
+  haneul: 'g',
+  scarlatto: 'g',
+  // tuned turbos
+  raijin: 'cD',
+  hayate: 'cD',
+  akuma: 'gD',
+  homura: 'gD',
+  tsurugi: 'gD',
+  dachs: 'cd',
+  falke: 'cd',
+  zenshi: 'gd',
+  thornbury: 'gd',
+  kitsune: 'CD',
+  suzaku: 'CD',
+  isuka: 'GD',
+  tancho: 'D',
+  oni: 'cd',
+  fjord: 'Cd',
+  takumi: 'cd',
+  terrier: 'cd',
+  taeyang: 'Cg',
+  yamaneko: 'Cd',
+  karwendel: 'CD',
+  kogarashi: 'CD',
+  tombo: 'cD',
+  masu: 'cd',
+  // high-revving engines and racing cars
+  kazan: 'c',
+  koma: 'c',
+  akatsuki: 'c',
+  kestrel: 'c',
+  soprano: 'c',
+  kolibri: 'c',
+  wiesel: 'C',
+  saetta: 'C',
+  skoll: 'Cd',
+  fujin: 'C',
+  bufera: 'gc',
+  sonata: 'c',
+  burrasca: 'C',
+  obsidian: 'C',
+  folgore: 'C',
+  aurelio: 'c',
+  fulmine: 'c',
+  corsaro: 'c',
+  cometa: 'cd',
+  ardente: 'CD',
+  ostro: 'Cd',
+  hati: 'Cd',
+  chinook: 'GD',
+  fenrir: 'Gd',
+  vortex: 'cd',
+  halberd: 'c',
+  nightjar: 'gd',
+  kagero: 'cd',
+  vulcano: 'cd',
+  autan: 'd',
+};
+/** How much of a habit a car has, 0 to 1. */
+const habit = (c, k) => {
+  const h = HABITS[c.id] || '';
+  return h.includes(k.toUpperCase()) ? 1 : h.includes(k) ? 0.55 : 0;
+};
+/** The whine of straight-cut gears and hybrid motors, by the class a car is built in. */
+export const WHINE = { X: 1, S: 0.55 };
 const FEW = { 3: 'i3', 5: 'i5', 10: 'v10', 12: 'v12', 16: 'v16' };
 /** Which of those engines a car has, read from its data and the line that describes it. */
 export function layout(c) {
@@ -61,7 +154,7 @@ export function layout(c) {
 }
 const hash = (s) => [...s].reduce((a, q) => (Math.imul(a, 31) + q.charCodeAt(0)) | 0, 7);
 /** The voice of one car. Two cars with the same engine still differ in their pipes. */
-export function voiceOf(c) {
+export function voiceOf(c, cls = '') {
   const kind = layout(c),
     k = KIND[kind],
     e = c.eng,
@@ -69,6 +162,8 @@ export function voiceOf(c) {
     t = (c.tag || '').toLowerCase(),
     blown = /supercharged/.test(t),
     turbo = !blown && !!e.turbo && kind !== 'ev',
+    // one that had its turbo fitted later is heard to have one
+    down = turbo ? habit(c, 'd') || 0.25 : 0,
     loud = { hyper: 1.18, super: 1.12, muscle: 1.12, legend: 1.06, suv: 0.84, sedan: 0.92, wagon: 0.84 }[c.cat] || 1;
   return {
     id: c.id,
@@ -83,7 +178,11 @@ export function voiceOf(c) {
     cut: k.cut.map((f) => f * loud * (turbo ? 0.85 : 1) * (0.92 + R() * 0.16)),
     rough: k.rough,
     drive: k.drive * loud,
-    pop: k.pop * (turbo ? 1.15 : 1),
+    pop: k.pop,
+    gurgle: kind === 'ev' ? 0 : habit(c, 'g'),
+    crack: kind === 'ev' ? 0 : habit(c, 'c'),
+    down,
+    whine: WHINE[cls] || 0,
     turbo,
     blown,
     seed: hash(c.id || kind),
@@ -270,7 +369,59 @@ export function blend(at, rpm) {
   w[i + 1] = Math.sin((t * Math.PI) / 2);
   return w;
 }
-/** One crack from the pipe, for the gas that burns after the throttle shuts. */
+/** A car off the gas with fuel still in its pipe: seconds of low, uneven bubbling, as a loop. */
+export function gurgleOf(v, sr = RATE, secs = 2.6) {
+  const N = Math.round(secs * sr),
+    d = new Float32Array(N),
+    R = rng(v.seed + 4111);
+  for (let t = 0; t < secs - 0.02;) {
+    // it comes in handfuls: a run of quick ones, then a breath
+    const many = 2 + Math.floor(R() * 6);
+    for (let i = 0; i < many; i++, t += 0.022 + R() * 0.045) {
+      const a = 0.35 + R() * 0.65,
+        f = v.body * (0.42 + R() * 0.4),
+        snap = R() < 0.3 ? 0.9 : 0.3,
+        from = Math.floor(t * sr),
+        len = Math.floor(0.07 * sr);
+      let lp = 0;
+      for (let j = 0; j < len; j++) {
+        const q = j / sr;
+        lp += ((R() * 2 - 1) * Math.exp(-q * 150) - lp) * 0.45;
+        d[(from + j) % N] += a * (Math.sin(6.283 * f * q) * Math.exp(-q * 62) + snap * 1.6 * lp);
+      }
+    }
+    t += 0.03 + R() * 0.13;
+  }
+  filterLoop(d, biquad('peak', v.body * 1.9, 1, 5, sr));
+  filterLoop(d, biquad('high', 70, 0.7, 0, sr));
+  level(d, RMS * 0.9);
+  for (let i = 0; i < N; i++) d[i] = Math.tanh(d[i] * 1.6);
+  level(d, RMS);
+  return d;
+}
+/** One hard crack, like a whip: all edge, over at once, and slapped back by the road. */
+export function crackOf(v, i, sr = RATE) {
+  const N = Math.round(sr * 0.16),
+    d = new Float32Array(N),
+    R = rng(v.seed + 1543 * (i + 1)),
+    f = 620 + R() * 520;
+  for (const [at, a] of [
+    [0, 1],
+    [0.017 + R() * 0.01, 0.4],
+    [0.041 + R() * 0.02, 0.22],
+  ])
+    for (let j = Math.floor(at * sr); j < N; j++) {
+      const t = j / sr - at;
+      d[j] +=
+        a *
+        ((R() * 2 - 1) * 1.3 * Math.exp(-t * 210) +
+          Math.sin(6.283 * f * t) * Math.exp(-t * 130) +
+          0.8 * Math.sin(6.283 * v.body * 0.7 * t) * Math.exp(-t * 60));
+    }
+  for (let j = 0; j < N; j++) d[j] = Math.tanh(d[j] * 2.4) * Math.min(1, (N - j) / 600);
+  return d;
+}
+/** One soft pop from the pipe, for the gas that burns after the throttle shuts. */
 export function popOf(v, i, sr = RATE) {
   const N = Math.round(sr * 0.13),
     d = new Float32Array(N),

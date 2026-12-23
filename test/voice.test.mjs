@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CARS } from '../src/cars/specs.js';
-import { RMS, anchors, blend, layout, loopOf, popOf, voiceOf } from '../src/engine/voice.js';
+import { RMS, anchors, blend, crackOf, gurgleOf, layout, loopOf, popOf, voiceOf } from '../src/engine/voice.js';
 
 const car = (id) => CARS.find((c) => c.id === id);
 
@@ -68,4 +68,28 @@ test('two neighbouring loops share the sound at any speed', () => {
 test('a pop is short and dies away', () => {
   const d = popOf(voiceOf(car('raijin')), 0);
   assert.ok(Math.max(...d.slice(0, 600).map(Math.abs)) > 0.3 && Math.abs(d.at(-1)) < 0.01);
+});
+test('some cars gurgle, some crack, some have an open downpipe, and none has it all by default', () => {
+  const all = CARS.filter((c) => !c.eng.ev).map((c) => voiceOf(c)),
+    part = (f) => all.filter(f).length / all.length;
+  for (const k of ['gurgle', 'crack'])
+    assert.ok(part((v) => v[k]) > 0.25 && part((v) => v[k]) < 0.65, `${k} ${part((v) => v[k])}`);
+  const open = part((v) => v.down >= 0.5);
+  assert.ok(open > 0.25 && open < 0.55, `${open}`);
+  assert.ok(all.every((v) => v.turbo || !v.down));
+});
+test('only the top classes whine, and the engine under it stays the same', () => {
+  const c = car('corsaro');
+  assert.ok(voiceOf(c, 'X').whine > voiceOf(c, 'S').whine && voiceOf(c, 'S').whine > 0 && !voiceOf(c, 'A').whine);
+  assert.deepEqual(loopOf(voiceOf(c, 'X'), 5000, 1).data, loopOf(voiceOf(c, 'A'), 5000, 1).data);
+});
+test('a crack is hard and over at once, a gurgle goes on and on', () => {
+  const v = voiceOf(car('isuka')),
+    e = (d) => d.reduce((s, x) => s + x * x, 0),
+    k = crackOf(voiceOf(car('kitsune')), 0),
+    g = gurgleOf(v),
+    part = Math.floor(g.length / 5);
+  assert.ok(e(k.slice(0, 1600)) > 0.75 * e(k));
+  for (let i = 0; i < 5; i++) assert.ok(e(g.slice(i * part, (i + 1) * part)) > 0.08 * e(g));
+  assert.ok(g.every((x) => Math.abs(x) < 1.2));
 });
