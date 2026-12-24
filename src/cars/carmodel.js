@@ -1587,7 +1587,15 @@ const squircle = (w, h) => {
 const wheelOf = (c, front, rim, color, lite, cal) =>
     rim === 'scan'
       ? scanWheel(c, front, color, cal)
-      : buildWheel(c.wheelR, c.tw + (front ? -0.01 : 0.015), rim, color, lite, c.rimK, cal),
+      : buildWheel(
+          c.wheelR * (c.tireK || 1),
+          c.tw * (c.tireW || 1) + (front ? -0.01 : 0.015),
+          rim,
+          color,
+          lite,
+          c.tireK ? 0.735 / c.tireK : c.rimK,
+          cal,
+        ),
   calAt = (scan, front, s) => ((scan ? s < 0 : front) ? Math.PI : 0);
 export function setWheels(u, rim, color, cal) {
   const c = u.spec;
@@ -3643,18 +3651,20 @@ function* trafficSteps(c, res = 0.3) {
   A('dark', 'wind');
   A('tail', 'tail');
   A('head', 'head');
+  const tr = c.wheelR * (c.tireK || 1),
+    ty = tr - (c.bodyUp || 0);
   for (const z of [zf, zr])
     for (const s of [-1, 1]) {
       b.dark.add(
         1,
-        tf(new THREE.CylinderGeometry(c.wheelR, c.wheelR, 0.2, ws), s * (c.hw - 0.13), c.wheelR, z, 0, 0, Math.PI / 2),
+        tf(new THREE.CylinderGeometry(tr, tr, 0.2, ws), s * (c.hw - 0.13), ty, z, 0, 0, Math.PI / 2),
       );
       b.paint.add(
         1,
         tf(
           new THREE.CylinderGeometry(c.wheelR * 0.62, c.wheelR * 0.55, 0.01, 14),
           s * (c.hw - 0.025),
-          c.wheelR,
+          ty,
           z,
           0,
           0,

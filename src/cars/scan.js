@@ -597,6 +597,7 @@ function plainBody(c, s, { paint, pane, M, g, tail, lite }) {
       // seen from the driver's seat the panels are plain dark lining
       if (!lite && (k === 'paint' || k === 'solid' || k === 'skin' || k === 'carbon')) g.add(new THREE.Mesh(set[k].g, LINING));
     }
+  if (c.lightBar) g.add(new THREE.Mesh(lightBar(c.lightBar), mats.led));
   g.add(wing);
   if (roof) g.add(roof);
   return { wing, head: mats.head, outer, roof };
@@ -644,10 +645,48 @@ export function scanBody(c, ctx) {
   g.add(wing);
   return { wing, head: mat.head };
 }
+// taller, wider rubber round the stored wheel, whose rim keeps its size and moves out to the new face
+function bigTire(s, c) {
+  if (s.big) return s.big;
+  const seat = 0.302,
+    R = c.wheelR,
+    w = c.tireW || 1,
+    t = s.tire.g.clone(),
+    p = t.attributes.position;
+  t.computeBoundingBox();
+  const { min, max } = t.boundingBox,
+    mid = (min.x + max.x) / 2;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i),
+      z = p.getZ(i),
+      r = Math.hypot(y, z),
+      k = r > seat ? (seat + ((r - seat) * (R * c.tireK - seat)) / (R - seat)) / r : 1;
+    p.setXYZ(i, mid + (p.getX(i) - mid) * w, y * k, z * k);
+  }
+  t.computeVertexNormals();
+  const rim = s.rim.g.clone().translate((max.x - mid) * (w - 1), 0, 0);
+  return (s.big = { ...s, tire: { g: t }, rim: { g: rim } });
+}
+// a glowing strip across the nose. half: from the middle outwards, x, bottom, top, z
+function lightBar(half) {
+  const v = [],
+    x = [];
+  [...half.slice(1).reverse().map(([a, ...r]) => [-a, ...r]), ...half].forEach(([a, lo, hi, z], i) => {
+    v.push(a, lo, z, a, hi, z);
+    const j = i * 2;
+    if (i) x.push(j - 2, j - 1, j, j, j - 1, j + 1);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.setIndex(x);
+  g.computeVertexNormals();
+  return g;
+}
 // same shape as buildWheel(): a spinning part and a fixed caliper, facing +x
 export function scanWheel(c, front, color, cal) {
   const all = SCAN[c.scan],
-    s = all.ver > 1 ? all[front ? 'wf' : 'wr'] : all[front ? 'wheelfr' : 'wheelrr'],
+    stored = all.ver > 1 ? all[front ? 'wf' : 'wr'] : all[front ? 'wheelfr' : 'wheelrr'],
+    s = c.tireK ? bigTire(stored, c) : stored,
     spin = new THREE.Group(),
     caliper = new THREE.Group(),
     add = (to, k, m) => to.add(new THREE.Mesh(s[k].g, m));

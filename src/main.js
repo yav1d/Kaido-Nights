@@ -86,6 +86,8 @@ const set = Object.assign(
     }
   })(),
 );
+// a mode only the online pages know
+if (set.mode === 'net') set.mode = 'race';
 if (!RACERS[set.driver]) set.driver = 'racer1';
 ATWHEEL.id = set.driver;
 // a wing saved under a code that is no longer in use becomes the street wing it always was
@@ -729,7 +731,13 @@ function keepCar(ck, c, g, own) {
   }
   const o = new THREE.Group();
   o.add(g);
-  for (const w of g.userData.wheels) o.add(w.hold);
+  for (const w of g.userData.wheels) {
+    o.add(w.hold);
+    if (c.tireK) {
+      w.hold.position.y *= c.tireK;
+      w.hold.position.x *= c.tireOut;
+    }
+  }
   const a = { o, g, u: g.userData, spec: c };
   cache.set(ck, a);
   return a;
@@ -1031,10 +1039,11 @@ class Actor {
     this.g.rotation.set(this.pitch, 0, this.roll, 'YXZ');
     this.g.position.y =
       (this.u.ride || 0) +
+      (this.spec.bodyUp || 0) +
       (this.lift || 0) -
       Math.abs(this.roll) * 0.2 +
       (this.v > 5 ? Math.sin(this.s * 0.9) * 0.0015 + Math.sin(this.s * 2.3) * 0.001 : 0);
-    this.spin += (this.v * dt) / (this.spec.wheelR || 0.34);
+    this.spin += (this.v * dt) / ((this.spec.wheelR || 0.34) * (this.spec.tireK || 1));
     for (const w of this.u.wheels) {
       w.spin.rotation.x = -(this.spin + ((w.front ? this.extraF : this.extra) || 0)) * w.s;
       // turned no further than the arches allow

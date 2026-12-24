@@ -424,8 +424,12 @@
     }, 60);
   }
 
-  if (window.P2P && /^#\d{5}$/.test(location.hash)) {
-    entry = location.hash.slice(1); history.replaceState(null, "", location.pathname);
-    const t = setInterval(() => { if (U.state === "menu" && $("load").hidden) { clearInterval(t); set.mode = "net"; NET.show(); note = "You're invited. Type your name and tap Join."; drawn = ""; draw(); } }, 200);
-  }
+  const invited = window.P2P && /^#\d{5}$/.test(location.hash) ? location.hash.slice(1) : "";
+  if (invited) history.replaceState(null, "", location.pathname);
+  const first = setInterval(() => {        // this page is the online game: it opens on the room screen
+    if (U.state !== "menu" || !$("load").hidden) return;
+    clearInterval(first);
+    if (!NET.open) NET.show();
+    if (invited) { entry = invited; note = "You're invited. Type your name and tap Join."; drawn = ""; draw(); }
+  }, 150);
 })();

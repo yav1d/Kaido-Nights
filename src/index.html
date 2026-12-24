@@ -3003,7 +3003,10 @@
           animation: none;
         }
       }
-    </style>
+    #onl { display: block; width: 100%; height: 52px; margin-top: 10px; border: 2px solid rgba(255, 255, 255, 0.75); border-radius: 6px; background: rgba(0, 0, 0, 0.35); color: #fff; font: 700 27px/48px 'Saira Condensed', sans-serif; text-align: center; text-decoration: none; }
+#onl:hover { background: #f3f1ee; color: #140d0d; }
+.phone #onl { height: 44px; margin-top: 8px; font-size: 24px; line-height: 40px; }
+</style>
   </head>
   <body>
     <div id="stale" class="glass" hidden><span>This page is out of date.</span><button class="cta" id="renew">Load the new version</button></div>
@@ -3072,6 +3075,7 @@
           <div id="rtype" hidden></div>
           <p id="best"></p>
           <div class="glow"><button class="cta" id="go">Start</button></div>
+          <a id="onl" href="online.html">Play online</a>
         </div>
         <div id="veil" hidden></div>
         <div id="tsheet" class="glass sheet" role="dialog" aria-label="Change track" hidden>
