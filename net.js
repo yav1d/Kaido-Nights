@@ -17,8 +17,9 @@
   let joinedAt = 0, stops = [];
   let track = null, same = false;     // the host's choices
   let race = null, lastRace = 0, goAt = 0, sentGo = false, startedAt = 0;
+  let warm = 0, lastT = 0, simT = 0, simS = 0, sync = [], echo = {};      // smooth frames so far; when our car was last moved, and to where
   let name = txt(store.get("kaido-name"));
-  let oldTrack = "sunset", sending = null, labels = new Map();
+  let startSig = 0, oldTrack = "sunset", sending = null, labels = new Map();
 
   const NET = (window.NET = { on: false, open: false });
 
@@ -29,6 +30,28 @@
   const here = () => order(peers().filter((p) => p.sameTab || p.presence.n));
   const host = () => here()[0];
   const isHost = () => !!host()?.sameTab;
+  /** Host's clock minus ours, in ms: measured by the connection itself, or by notes passed in presence. */
+  const offset = () => {
+    if (isHost()) return 0;
+    if (room?.offset) return room.offset();
+    return sync.length ? sync.reduce((a, b) => (b[0] < a[0] ? b : a))[1] : null;
+  };
+  /** The same measurement where there is only presence (claude.ai): guests note the time, the host answers. */
+  function clocks() {
+    if (!room || room.offset || NET.on && goAt) return;
+    const now = performance.now();
+    if (isHost()) {
+      let news = false;
+      for (const p of peers()) { const q = p.presence.q; if (!p.sameTab && Number.isFinite(q) && echo[p.peer]?.[0] !== q) { echo[p.peer] = [q, now]; news = true; } }
+      if (news) say({ e: Object.fromEntries(peers().filter((p) => echo[p.peer]).map((p) => [p.peer, echo[p.peer]])) });
+    } else {
+      const e = host()?.presence.e?.[me()?.peer], mine = me()?.presence.q;
+      if (Array.isArray(e) && e[0] === mine && Number.isFinite(e[1])) {
+        const trip = now - mine; sync.push([trip, e[1] + trip / 2 - now]); if (sync.length > 24) sync.shift();
+        say({ q: null }); setTimeout(() => room && !isHost() && !(NET.on && goAt) && say({ q: performance.now() }), 500);
+      } else if (!Number.isFinite(mine) || now - mine > 4000) say({ q: now });
+    }
+  }
   const nameOf = (p) => txt(p.presence.n) || "Player";
   const carId = (id) => (I.cars().some((c) => c.id === id) ? id : "raijin");
   const color = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : null);
@@ -62,7 +85,7 @@
   }
   async function enter(c, make) {
     const r = lobby.p2p ? await lobby.join("kn-" + c, make) : await lobby.join("kn-" + c);
-    room = r; code = c;
+    room = r; code = c; sync = []; echo = {};
     joinedAt = make ? 1 : Math.max(2, Date.now());
     stops = [
       r.onPeers(onPeers, () => dropped()),
@@ -221,6 +244,7 @@
     return r && Array.isArray(r.ord) && Number.isFinite(r.id) ? r : null;
   }
   function onPeers() {
+    clocks();
     const r = hostRace();
     if (r && !NET.on && view === "room" && r.id !== lastRace && r.ord.some((o) => o?.[0] === me()?.peer)) begin(r);
     tick(); draw();
@@ -274,14 +298,30 @@
     });
     I.fresh(U.me); I.ps("hud");
     $("mode").textContent = "Waiting for everyone to load";
-    tags(); say({ ld: race.id });
-    clearInterval(sending); sending = setInterval(send, 66);
+    tags(); warm = 0; lastT = simT = 0;     // "loaded" is told by frame(), once the picture runs smoothly
+    const id = race.id; setTimeout(() => { if (NET.on && race?.id === id && warm >= 0) ready(); }, 12000);
+    clearInterval(sending); sending = setInterval(send, 50);
     requestAnimationFrame(frame);
   }
   /** Seconds since the green light, by the wall clock: a slow phone must not get a slow clock. */
   NET.time = () => (goAt ? (performance.now() - goAt) / 1000 - HOLD : 0);
   NET.count = () => (goAt ? -NET.time() : HOLD);
-  function go() { if (!goAt && NET.on && U.state === "count") { goAt = performance.now(); $("mode").textContent = ""; } }
+  const ready = () => { warm = -1; say({ ld: race.id }); };
+  /** @param at the moment of the start signal on the host's clock. Late news of it costs nobody anything. */
+  function go(at) {
+    if (goAt || !NET.on || U.state !== "count") return;
+    const now = performance.now(), off = offset();
+    goAt = Number.isFinite(at) && off !== null ? at - off : now;
+    if (goAt > now + 500 || goAt < now - 15000) goAt = now;
+    $("mode").textContent = "";
+  }
+  /** When a car's nose met the line, worked out between two frames. */
+  NET.cross = (c) => {
+    const t = NET.time(), x = simT > 0 && c.v > 1 ? simT + (I.finish() - c.hl - simS) / c.v : t;
+    return clamp(x, Math.min(simT || t, t), t);
+  };
+  /** Our place at the line. A friend's own report may still be on its way, so their car counts too. */
+  NET.place = () => 1 + U.cars.filter((c) => c.net && (c.fin ? c.fin < U.me.fin : c.s + c.hl >= I.finish())).length;
 
   /** Slow housekeeping, also while the tab is in the background. */
   function tick() {
@@ -297,10 +337,11 @@
       if (isHost()) {
         const ready = racers.every((o) => o.me || all.find((p) => p.peer === o.peer)?.presence.ld === race.id);
         if (ready || now - startedAt > WAIT) {
-          if (!sentGo) { sentGo = true; const r = me()?.presence.race; say({ race: { ...(r?.id === race.id ? r : { id: race.id, track: race.track, ord: race.ord.map((o) => [o.peer, o.car, o.color || "", o.name]), eq: race.eq }), st: "go" } }); }
-          go();
+          if (!sentGo) { sentGo = true; const r = me()?.presence.race; say({ race: { ...(r?.id === race.id ? r : { id: race.id, track: race.track, ord: race.ord.map((o) => [o.peer, o.car, o.color || "", o.name]), eq: race.eq }), st: "go", at: startSig = performance.now() } }); }
+          go(startSig);
         }
-      } else if ((hostRace()?.id === race.id && hostRace().st === "go") || now - startedAt > WAIT + 15000) go();
+      } else if (hostRace()?.id === race.id && hostRace().st === "go") go(hostRace().at);
+      else if (now - startedAt > WAIT + 15000) go();
     }
   }
   function lose(o) {
@@ -323,19 +364,24 @@
   function send() {
     if (!NET.on || !room || !U.me || (U.state !== "race" && U.state !== "count")) return;
     const m = U.me;
-    say({ p: [r2(m.s), r2(m.lat), r2(m.v), m.lane, r2(m.brake || 0), r2(NET.time()), m.gear, r2(m.load || 0)], f: m.fin ? Math.round(m.fin * 1000) / 1000 : 0 });
+    if (warm >= 0) return;
+    // where the car was at its last frame, with that frame's time: sent as they belong together
+    const a = [r2(m.s), r2(m.lat), r2(m.v), m.lane, r2(m.brake || 0), Math.round(simT * 1000) / 1000, m.gear, r2(m.load || 0), r2(clamp(m.acc || 0, -12, 12))];
+    const f = m.fin ? Math.round(m.fin * 1000) / 1000 : 0;
+    if (room.position) { room.position(a); if (f && me()?.presence.f !== f) say({ f }); } else say({ p: a, f });
   }
   /** Moves a friend's car: where they were, carried forward by their speed, then eased so it never jumps. */
   NET.step = (c, dt) => {
     const p = room && peers().find((q) => q.peer === c.net.peer)?.presence;
     const a = p && p.ld === race.id && Array.isArray(p.p) ? p.p.map((v) => num(v)) : null;
     if (!a || U.state === "count") { c.v = 0; c.lateral(dt); return; }
-    const lanes = I.theme().lanes, age = NET.time() - a[5], late = age > 1.2;
-    const v = clamp(a[2], 0, 160), goal = clamp(a[0], 0, 1e6) + v * clamp(age, 0, 0.8), was = c.v;
-    c.v += ((late ? 0 : v) - c.v) * (1 - Math.exp(-10 * dt));
+    const lanes = I.theme().lanes, age = NET.time() - a[5], late = age > 2.5;
+    const h = clamp(age, 0, 1.5), g = clamp(a[8] || 0, -12, 12), hg = Math.min(h, 0.5);   // speed-up is only trusted briefly
+    const v = clamp(a[2] + g * hg, 0, 160), goal = clamp(a[0], 0, 1e6) + clamp(a[2], 0, 160) * h + g * hg * (h - hg / 2), was = c.v;
+    c.v += ((late ? 0 : v) - c.v) * (1 - Math.exp(-20 * dt));
     c.acc = (c.v - was) / dt; c.brake = clamp(a[4], 0, 1); c.load = clamp(a[7], 0, 1);
     const far = goal - (c.s + c.v * dt);
-    if (Math.abs(far) > 40) c.s = goal; else c.s = Math.max(c.s, c.s + c.v * dt + far * (1 - Math.exp(-5 * dt)));
+    if (Math.abs(far) > 40) c.s = goal; else c.s = Math.max(c.s, c.s + c.v * dt + far * (1 - Math.exp(-12 * dt)));
     if (!NET.drag) c.lane = clamp(Math.round(a[3]), 0, lanes - 1);
     c.lateral(dt);
     const off = clamp(a[1], -40, 40) - c.lat;
@@ -351,6 +397,9 @@
   function frame() {
     if (!NET.on) return;
     requestAnimationFrame(frame);
+    const nowT = performance.now(), gap = nowT - lastT; lastT = nowT;
+    if (warm >= 0) { warm = gap < 150 ? warm + 1 : 0; if (warm >= 12) ready(); }
+    if (goAt) { simT = NET.time(); simS = U.me.s; }
     const r = $("gl").getBoundingClientRect(), show = $("pause").hidden && (U.state === "race" || U.state === "count");
     for (const [c, b] of labels) {
       const d = c.s - U.me.s, p = I.at(c.s, c.lat, 1.95).project(G.cam);
